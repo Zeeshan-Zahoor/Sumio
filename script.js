@@ -72,6 +72,14 @@ let activeExpenseIndex = null;
 let unSectionedBalance;
 let appTheme;
 
+// Amounts may come from number inputs or contenteditable text that has been
+// formatted with Indian-style commas. Keep all numeric validation consistent.
+const parseAmount = (value) => Number(String(value ?? "").replace(/,/g, "").trim());
+const hasAmount = (value) => String(value ?? "").trim() !== "";
+const isValidAmount = (amount) => Number.isFinite(amount) && amount >= 0;
+const getAllocatedPartitionTotal = () =>
+    partitions.reduce((total, partition) => total + Number(partition.remainingAmount), 0);
+
 const lightModeIcon = `<svg xmlns="http://www.w3.org/2000/svg" class="theme-icon"height="24px" viewBox="0 -960 960 960" width="24px" fill="#EFEFEF"><path d="M480-360q50 0 85-35t35-85q0-50-35-85t-85-35q-50 0-85 35t-35 85q0 50 35 85t85 35Zm0 80q-83 0-141.5-58.5T280-480q0-83 58.5-141.5T480-680q83 0 141.5 58.5T680-480q0 83-58.5 141.5T480-280ZM200-440H40v-80h160v80Zm720 0H760v-80h160v80ZM440-760v-160h80v160h-80Zm0 720v-160h80v160h-80ZM256-650l-101-97 57-59 96 100-52 56Zm492 496-97-101 53-55 101 97-57 59Zm-98-550 97-101 59 57-100 96-56-52ZM154-212l101-97 55 53-97 101-59-57Zm326-268Z"/></svg>`;
 
 const darkModeIcon = `<svg xmlns="http://www.w3.org/2000/svg" class="theme-icon" height="24px" viewBox="0 -960 960 960"
@@ -236,9 +244,10 @@ document.querySelector(".add-modal")?.addEventListener("keydown", (e) => {
 
 //add amount 
 function addTotalAmount() {
-    const amount = Number(document.getElementById("adding-amount").value);
+    const rawAmount = document.getElementById("adding-amount").value;
+    const amount = parseAmount(rawAmount);
 
-    if (amount == NaN) {
+    if (!hasAmount(rawAmount) || !Number.isFinite(amount) || amount <= 0) {
         showToast("❌ Invalid Amount!", "error");
         document.querySelector(".add-modal").classList.add("hide");
         lenis.start();
@@ -265,18 +274,24 @@ document.querySelector(".add-partition-section")?.addEventListener("click", (e) 
 })
 
 const editAmount = () => {
-    let enteredAmount = enteredAmountInput.value;
-    if (enteredAmount) {
-        totalBalance = parseFloat(enteredAmount, 10);
-        if (totalBalance > 99999999999) {
+    const rawAmount = enteredAmountInput.value.trim();
+    const enteredAmount = parseAmount(rawAmount);
+    if (rawAmount && Number.isFinite(enteredAmount)) {
+        if (
+            enteredAmount < getAllocatedPartitionTotal() ||
+            enteredAmount > 99999999999
+        ) {
             editAmount_Win.classList.add("hide");
             lenis.start();
-            showToast("❌ Invalid Amount!")
+            showToast("❌ Amount cannot be below allocated partitions or exceed the limit.", "error")
             return;
         }
+        totalBalance = enteredAmount;
         totalBalanceDisplay.innerText = `Total Balance: ₹${(totalBalance).toLocaleString('en-IN')}`;
         localStorage.setItem("totalBalance", totalBalance);
         renderTotalBalance()
+    } else {
+        showToast("❌ Invalid Amount!", "error");
     }
     editAmount_Win.classList.add("hide");
     lenis.start();
@@ -477,8 +492,9 @@ const renderTotalBalance = () => {
 
 function addPartition() {
     const partitionName = partitionInputName.value.trim();
-    const partitionAmount = Number(partitionInputAmount.value);
-    if (partitionName && partitionAmount >= 0) {
+    const rawPartitionAmount = partitionInputAmount.value;
+    const partitionAmount = parseAmount(rawPartitionAmount);
+    if (partitionName && hasAmount(rawPartitionAmount) && isValidAmount(partitionAmount)) {
         // check if the allocated amount gets beyond the balance
         let total = 0;
         partitions.forEach((partition) => {
@@ -524,7 +540,8 @@ partitionModal.addEventListener("click", (e) => {
 // Save expense inside the active partition
 function saveExpense() {
     const expenseName = expenseInput.value.trim();
-    const expenseAmount = Number(expenseInputAmount.value.trim());
+    const rawExpenseAmount = expenseInputAmount.value;
+    const expenseAmount = parseAmount(rawExpenseAmount);
 
     if (activePartitionIndex === null || activePartitionIndex < 0 || activePartitionIndex >= partitions.length) {
         // No valid target partition selected
@@ -537,25 +554,29 @@ function saveExpense() {
 
         return;
     }
+
+    if (!expenseName || !hasAmount(rawExpenseAmount) || !isValidAmount(expenseAmount)) {
+        showToast("Invalid expense name or amount.", "error");
+        return;
+    }
+
     //check if the allocation exceeds the partition amount
     let total = 0;
     partitions[activePartitionIndex].expenses.forEach((expense) => {
         total += expense.expenseRemainingAmount
     })
     if (total + expenseAmount <= partitions[activePartitionIndex].remainingAmount) {
-        if (expenseName && expenseAmount >= 0) {  //intentionally allowed 0 amount allocation
-            partitions[activePartitionIndex].expenses.push({
-                expenseName: expenseName,
-                expenseAllocatedAmount: expenseAmount,
-                expenseRemainingAmount: expenseAmount,
-                expenseDetails: [],
-                expenseDetailsTotal: 0
-            });
-            localStorage.setItem("partitions", JSON.stringify(partitions));
+        partitions[activePartitionIndex].expenses.push({
+            expenseName: expenseName,
+            expenseAllocatedAmount: expenseAmount,
+            expenseRemainingAmount: expenseAmount,
+            expenseDetails: [],
+            expenseDetailsTotal: 0
+        });
+        localStorage.setItem("partitions", JSON.stringify(partitions));
 
-            renderAllPartitions();
-            activePartitionIndex = null;
-        }
+        renderAllPartitions();
+        activePartitionIndex = null;
         expenseInput.value = "";
         expenseInputAmount.value = "";
         setTimeout(() => {
@@ -875,9 +896,25 @@ document.querySelector(".spend-modal-inner").addEventListener("keydown", (e) => 
 })
 
 function addCreditAmount() {
-    const creditedAmount = Number(document.getElementById("crediting-amount").value)
-    const previousAllocatedAmount = Number(allocatedProgressRing.getAttribute("data-total"))
-    const previousRemainingAmount = Number(remainingProgressionRing.getAttribute("data-spent"))
+    if (
+        activePartitionIndex === null ||
+        activeExpenseIndex === null ||
+        activeSubDetailIndex === null ||
+        !activeSubDetailElement
+    ) {
+        showToast("No active sub detail selected", "error");
+        return;
+    }
+
+    const rawCreditedAmount = document.getElementById("crediting-amount").value;
+    const creditedAmount = parseAmount(rawCreditedAmount);
+    if (!hasAmount(rawCreditedAmount) || !Number.isFinite(creditedAmount) || creditedAmount <= 0) {
+        showToast("Invalid credit amount!", "error");
+        return;
+    }
+
+    const previousAllocatedAmount = Number(allocatedProgressRing.getAttribute("data-total"));
+    const previousRemainingAmount = Number(remainingProgressionRing.getAttribute("data-spent"));
     allocatedProgressRing.setAttribute('data-total', `${previousAllocatedAmount + creditedAmount}`)
     allocatedProgressRing.setAttribute('data-spent', `${previousAllocatedAmount + creditedAmount}`)
 
@@ -893,41 +930,28 @@ function addCreditAmount() {
     totalBalance += creditedAmount;
 
 
-    // printing this detail logic
-    if (
-        activePartitionIndex === null ||
-        activeExpenseIndex === null ||
-        activeSubDetailIndex === null
-    ) {
-        showToast("No active sub detail selected", "error");
-        return;
-    }
-
     const listContainer = activeSubDetailElement.querySelector(".sub-detail-list")
 
-    if (!isNaN(creditedAmount) && creditedAmount > 0) {
+    const subDetail = partitions[activePartitionIndex]
+        .expenses[activeExpenseIndex]
+        .expenseDetails[activeSubDetailIndex];
+    const creditRemark = `Credited on ${(new Date).toDateString()}`;
+    subDetail.subDetailList.push(
+        {
+            amount: creditedAmount,
+            remark: creditRemark,
+            iscreditAmount: true
+        }
+    )
 
-        const subDetail = partitions[activePartitionIndex]
-            .expenses[activeExpenseIndex]
-            .expenseDetails[activeSubDetailIndex];
-        subDetail.subDetailList.push(
-            {
-                amount: creditedAmount,
-                remark: `Credited on ${(new Date).toDateString()}`,
-                iscreditAmount: true
-            }
-        )
-
-        listContainer.insertAdjacentHTML(
-            "beforeend", `<div class="individual-credit-detail" data-spent-index = "${(subDetail.subDetailList.length) - 1}">
+    listContainer.insertAdjacentHTML(
+        "beforeend", `<div class="individual-credit-detail" data-spent-index = "${(subDetail.subDetailList.length) - 1}">
                         <span class="credit-detail-span"> ₹${creditedAmount.toLocaleString('en-IN')} <br> Credited on ${(new Date).toDateString()}</span>
                         <div class="clear-credit-detail-btn">
                             <svg xmlns="http://www.w3.org/2000/svg"  height="20px" viewBox="0 -960 960 960" width="20px" fill="#EFEFEF"><path d="m336-280-56-56 144-144-144-143 56-56 144 144 143-144 56 56-144 143 144 144-56 56-143-144-144 144Z"/></svg>
                         </div>
                     </div>`
-        );
-
-    }
+    );
 
     loadProgressionBars()
 
@@ -977,7 +1001,7 @@ document.querySelector(".detail").addEventListener("click", (e) => {
     //   data updates 
 
     // Partition
-    partitions[activePartitionIndex].AllocatedAmount -= deletableAmount;
+    partitions[activePartitionIndex].allocatedAmount -= deletableAmount;
     partitions[activePartitionIndex].remainingAmount -= deletableAmount;
 
     // Expense
@@ -1064,9 +1088,23 @@ document.querySelector(".add-from-partition-modal-outer").addEventListener("keyd
 })
 
 function addFromPartitionBalance(unassigned) {
-    const amountAdded = Number(document.getElementById("add-from-section-input").value);
+    if (
+        activePartitionIndex === null ||
+        activeExpenseIndex === null ||
+        !partitions[activePartitionIndex]?.expenses[activeExpenseIndex]
+    ) {
+        showToast("No active expense selected", "error");
+        return;
+    }
 
-    if (!amountAdded || amountAdded > unassigned) {
+    const rawAmountAdded = document.getElementById("add-from-section-input").value;
+    const amountAdded = parseAmount(rawAmountAdded);
+    const partition = partitions[activePartitionIndex];
+    const currentUnassigned = partition.remainingAmount - partition.expenses.reduce(
+        (total, expense) => total + Number(expense.expenseRemainingAmount), 0
+    );
+
+    if (!hasAmount(rawAmountAdded) || !Number.isFinite(amountAdded) || amountAdded <= 0 || amountAdded > currentUnassigned) {
         showToast("Invalid or excessive amount!", "error");
         return;
     }
@@ -1086,6 +1124,7 @@ function addFromPartitionBalance(unassigned) {
     localStorage.setItem("partitions", JSON.stringify(partitions));
     renderAllPartitions();
     loadProgressionBars();
+    document.getElementById("add-from-section-input").value = "";
 }
 
 
@@ -1221,14 +1260,13 @@ function updateSubDetailTitle(e) {
     const subIndex = Number(subDetailEl.dataset.subIndex);
 
     // Update data
-    let subDetailName = partitions[activePartitionIndex]
+    const subDetail = partitions[activePartitionIndex]
         .expenses[activeExpenseIndex]
-        .expenseDetails[subIndex]
-        .subDetailName;
+        .expenseDetails[subIndex];
     
-    if(subDetailName === newName) return false;
+    if(subDetail.subDetailName === newName) return false;
 
-    subDetailName = newName;
+    subDetail.subDetailName = newName;
 
     localStorage.setItem("partitions", JSON.stringify(partitions));
     return true;
@@ -1271,7 +1309,7 @@ function updateEntryAmount(e) {
     const previousAmount = subList[amountIndex].amount;
 
     remaining += previousAmount;
-    const newAmount = Number((e.target.innerText.trim()).replace(",", ""));
+    const newAmount = parseAmount(e.target.innerText);
 
     if (!isNaN(newAmount) && newAmount >= 0 && newAmount <= remaining) {
         if(previousAmount === newAmount) return false;         
@@ -1474,6 +1512,16 @@ document.querySelector(".detail").addEventListener("click", async (e) => {
     if (e.target.closest(".cross")) {
         const subDetail = e.target.parentElement.parentElement;
         const subIndex = Number(subDetail.dataset.subIndex);
+        const storedSubDetail = partitions[activePartitionIndex]
+            ?.expenses[activeExpenseIndex]
+            ?.expenseDetails[subIndex];
+
+        // A sub-detail with entries represents recorded financial history.
+        // Do not delete that history without reversing its balance effects.
+        if (storedSubDetail?.subDetailList?.length) {
+            showToast("Delete the entries before deleting this sub-detail.", "error");
+            return;
+        }
 
         const confirmed = await confirmDelete()
         if (!confirmed) return
@@ -1543,7 +1591,7 @@ document.getElementById("install-btn").addEventListener("click", async () => {
 
 
 //update version pop up
-const newVersion = "v5.3.5";
+const newVersion = "v5.3.6";
 
 const storedVersion = localStorage.getItem("currentVersion") || newVersion;
 
