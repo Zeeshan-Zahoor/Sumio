@@ -124,6 +124,13 @@
     flex-wrap: wrap;
 }
 
+.spend-timestamp {
+    flex-basis: 100%;
+    margin-top: 4px;
+    font-size: 11px;
+    text-align: start;
+}
+
 .credit-detail-span {
     color: white;
     text-align: start;
