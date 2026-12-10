@@ -1,4 +1,4 @@
-const CACHE_NAME = "sumio-dev-v5.3.6";
+const CACHE_NAME = "sumio-dev-v5.3.7";
 
 /* ================= STATIC ASSETS ================= */
 const STATIC_ASSETS = [
@@ -33,6 +33,8 @@ const STATIC_ASSETS = [
 
   // JS
   "./script.js",
+  "./finance.js",
+  "./analytics.js",
 
   // Assets
   "./icons/icon-192.png",
@@ -62,9 +64,8 @@ self.addEventListener("activate", (event) => {
           }
         })
       )
-    )
+    ).then(() => self.clients.claim())
   );
-  self.clients.claim(); // REQUIRED for navigation control
 });
 
 /* ================= FETCH ================= */
@@ -85,9 +86,10 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  /* Static assets: Cache-first + background update */
+  /* Only serve assets from this worker's version. */
   event.respondWith(
-    caches.match(request).then(cached => {
+    caches.open(CACHE_NAME).then(async cache => {
+      const cached = await cache.match(request);
       if (cached) return cached;
 
       return fetch(request)
@@ -98,9 +100,7 @@ self.addEventListener("fetch", (event) => {
             networkResponse.type === "basic"
           ) {
             const clone = networkResponse.clone();
-            caches.open(CACHE_NAME).then(cache =>
-              cache.put(request, clone)
-            );
+            cache.put(request, clone);
           }
           return networkResponse;
         })

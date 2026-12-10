@@ -1,3 +1,13 @@
+import {
+    getExpenseFinancialSummary,
+    getExpenseRemainingAmount,
+    getPartitionRemainingAmount,
+    getPartitionUnassignedFunds,
+    getTotalRemainingPartitionFunds,
+    getUnsectionedFunds,
+    getWalletBalance
+} from "./finance.js";
+
 console.log("Let's Write Some JavaScript");
 
 // DOM Elements that are global/static
@@ -88,7 +98,6 @@ try {
 let activePartitionIndex = null;
 let activeExpenseIndex = null;
 
-let unSectionedBalance;
 let appTheme;
 
 // Amounts may come from number inputs or contenteditable text that has been
@@ -96,8 +105,6 @@ let appTheme;
 const parseAmount = (value) => Number(String(value ?? "").replace(/,/g, "").trim());
 const hasAmount = (value) => String(value ?? "").trim() !== "";
 const isValidAmount = (amount) => Number.isFinite(amount) && amount >= 0;
-const getAllocatedPartitionTotal = () =>
-    partitions.reduce((total, partition) => total + Number(partition.remainingAmount), 0);
 
 const lightModeIcon = `<svg xmlns="http://www.w3.org/2000/svg" class="theme-icon"height="24px" viewBox="0 -960 960 960" width="24px" fill="#EFEFEF"><path d="M480-360q50 0 85-35t35-85q0-50-35-85t-85-35q-50 0-85 35t-35 85q0 50 35 85t85 35Zm0 80q-83 0-141.5-58.5T280-480q0-83 58.5-141.5T480-680q83 0 141.5 58.5T680-480q0 83-58.5 141.5T480-280ZM200-440H40v-80h160v80Zm720 0H760v-80h160v80ZM440-760v-160h80v160h-80Zm0 720v-160h80v160h-80ZM256-650l-101-97 57-59 96 100-52 56Zm492 496-97-101 53-55 101 97-57 59Zm-98-550 97-101 59 57-100 96-56-52ZM154-212l101-97 55 53-97 101-59-57Zm326-268Z"/></svg>`;
 
@@ -117,9 +124,6 @@ window.onload = () => {
     const savedBalance = localStorage.getItem("totalBalance");
     if (savedBalance !== null) {
         totalBalance = parseFloat(savedBalance, 10);
-        unSectionedBalance = totalBalance;
-        totalBalanceDisplay.innerText = `Total Balance: ₹${(totalBalance).toLocaleString('en-IN')}`;
-        unSectionedBalanceDisplay.innerText = `Un-sectioned: ₹${(unSectionedBalance).toLocaleString('en-IN')}`;
     }
 
     // Ensure partitions become objects
@@ -297,7 +301,7 @@ const editAmount = () => {
     const enteredAmount = parseAmount(rawAmount);
     if (rawAmount && Number.isFinite(enteredAmount)) {
         if (
-            enteredAmount < getAllocatedPartitionTotal() ||
+            enteredAmount < getTotalRemainingPartitionFunds(partitions) ||
             enteredAmount > 99999999999
         ) {
             editAmount_Win.classList.add("hide");
@@ -306,7 +310,6 @@ const editAmount = () => {
             return;
         }
         totalBalance = enteredAmount;
-        totalBalanceDisplay.innerText = `Total Balance: ₹${(totalBalance).toLocaleString('en-IN')}`;
         localStorage.setItem("totalBalance", totalBalance);
         renderTotalBalance()
     } else {
@@ -321,20 +324,15 @@ const createPartitionCard = (partitionObj, partIndex) => {
     const partitionCard = document.createElement("div");
     partitionCard.className = "partition-card";
 
-    //calculate unassingned amount
-    let total = 0
-    partitionObj.expenses.forEach((expense) => {
-        total += expense.expenseRemainingAmount
-    })
-    const unassingned = partitionObj.remainingAmount - total;
+    const unassigned = Math.max(0, getPartitionUnassignedFunds(partitionObj));
 
 
     partitionCard.innerHTML = `
         <div class="partition-details">
             <h3 class="partition-title" contenteditable="true" >${partitionObj.name}</h3>
             <div class="partition-details-inner">
-                <h4>Balance: ₹${(partitionObj.remainingAmount).toLocaleString('en-IN')}</h4>
-                <h5>Not yet assigned: ₹${(unassingned > 0 ? unassingned : 0).toLocaleString('en-IN')}</h5> 
+                <h4>Balance: ₹${getPartitionRemainingAmount(partitionObj).toLocaleString('en-IN')}</h4>
+                <h5>Not yet assigned: ₹${unassigned.toLocaleString('en-IN')}</h5>
             </div>
         </div>
         <div class="expense-container"></div>
@@ -388,7 +386,7 @@ const createPartitionCard = (partitionObj, partIndex) => {
         card.innerHTML = `
             <div class="expense-details"> 
                 <h4>${expense.expenseName}</h4>
-                <h5>Balance: ₹${(expense.expenseRemainingAmount).toLocaleString('en-IN')}</h5>
+                <h5>Balance: ₹${getExpenseRemainingAmount(expense).toLocaleString('en-IN')}</h5>
             </div>
             
             <svg fill="#33236fe3" version="1.1" id="Capa_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" class="delete-expense-btn" data-exp-index="${expenseIndex}" viewBox="0 0 560.801 560.801" width="25px" xml:space="preserve" stroke="#000000" stroke-width="0.005608010000000001"><g id="SVGRepo_bgCarrier" stroke-width="0"></g><g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round"></g><g id="SVGRepo_iconCarrier"> <g> <g> <path class="delete-expense-btn-folder" d="M560.801,124.997c0-9.33-7.562-16.891-16.893-16.891H314.182c-9.33,0-22.24-1.971-28.834-8.565l-50.435-47.057 c-6.598-6.597-19.508-11.943-28.834-11.943H16.891C7.561,40.541,0,48.102,0,57.432v371.615c0,9.33,7.561,16.893,16.891,16.893 h225.207c-10.015-22.791-15.75-47.869-15.75-74.322c0-102.449,83.361-185.806,185.806-185.806 c61.004,0,114.75,29.939,148.646,75.484V124.997z"></path> <path class="delete-expense-btn-minus" d="M412.154,222.969c-82.088,0-148.646,66.596-148.646,148.646S330.064,520.26,412.154,520.26 c82.127,0,148.646-66.592,148.646-148.645C560.801,289.561,494.281,222.969,412.154,222.969z M512.143,398.312h-199.98v-50.674 h199.98V398.312z"></path> </g> </g> </g></svg>
@@ -494,19 +492,10 @@ const renderAllPartitions = () => {
 };
 
 const renderTotalBalance = () => {
-    totalBalanceDisplay.innerText = `Total Balance: ₹${(totalBalance).toLocaleString('en-IN')}`;
-
-    unSectionedBalance = totalBalance; //reset to totalBalance first
-    if (partitions.length !== 0) {
-        partitions.forEach((partition) => {
-            unSectionedBalance -= partition.remainingAmount;
-        })
-    } else {
-        unSectionedBalance = totalBalance;
-    }
-
-    unSectionedBalanceDisplay.innerText = `Un-sectioned: ₹${(unSectionedBalance).toLocaleString('en-IN')}`;
-
+    const balance = getWalletBalance(totalBalance);
+    const unsectioned = getUnsectionedFunds(totalBalance, partitions);
+    totalBalanceDisplay.innerText = `Total Balance: ₹${balance.toLocaleString('en-IN')}`;
+    unSectionedBalanceDisplay.innerText = `Un-sectioned: ₹${unsectioned.toLocaleString('en-IN')}`;
 }
 
 function addPartition() {
@@ -659,14 +648,15 @@ expenseTitle.addEventListener("keydown", (e) => {
 
 const openExpense = (expenseName, partitionIndex, expenseIndex) => {
     console.log(`Card clicked: ${expenseName} in partition ${partitionIndex} expenseIndex ${expenseIndex}`);
+    const { allocatedAmount, remainingAmount } = getExpenseFinancialSummary(partitions[partitionIndex].expenses[expenseIndex]);
 
     //In case of allocated ring, there should be no change (both value should be same)
-    allocatedProgressRing.setAttribute('data-spent', `${partitions[partitionIndex].expenses[expenseIndex].expenseAllocatedAmount}`)
-    allocatedProgressRing.setAttribute('data-total', `${partitions[partitionIndex].expenses[expenseIndex].expenseAllocatedAmount}`)
+    allocatedProgressRing.setAttribute('data-spent', `${allocatedAmount}`)
+    allocatedProgressRing.setAttribute('data-total', `${allocatedAmount}`)
 
     //In case of remaining ring, only data-spent should be changed
-    remainingProgressionRing.setAttribute('data-total', `${partitions[partitionIndex].expenses[expenseIndex].expenseAllocatedAmount}`)
-    remainingProgressionRing.setAttribute('data-spent', `${partitions[partitionIndex].expenses[expenseIndex].expenseRemainingAmount}`)
+    remainingProgressionRing.setAttribute('data-total', `${allocatedAmount}`)
+    remainingProgressionRing.setAttribute('data-spent', `${remainingAmount}`)
 
     if (!expenseDetails_Model) return;
     expenseDetails_Model.classList.remove("hide");
@@ -1091,15 +1081,11 @@ document.getElementById("cancel-credit-btn").addEventListener("click", () => {
 
 
 // ADD MONEY FROM PARTITION BALANCE 
-let unAssigned = null;
 document.querySelector(".add-from-partition").addEventListener("click", (e) => {
     setTimeout(() => {
         document.querySelector(".add-from-partition-modal-outer").classList.remove("hide");
-        unAssigned = partitions[activePartitionIndex].remainingAmount;
-        partitions[activePartitionIndex].expenses.forEach((expense) => {
-            unAssigned -= expense.expenseRemainingAmount;
-        })
-        document.getElementById("modal-unassigned").innerText = `Unassigned Balance: ₹${unAssigned.toLocaleString('en-IN')}`;
+        const unassigned = getPartitionUnassignedFunds(partitions[activePartitionIndex]);
+        document.getElementById("modal-unassigned").innerText = `Unassigned Balance: ₹${unassigned.toLocaleString('en-IN')}`;
     }, 100)
 
 })
@@ -1111,21 +1097,19 @@ document.querySelector(".add-from-partition-modal-outer").addEventListener("clic
     }
 
     if (e.target.classList.contains("add-from-section")) {
-        addFromPartitionBalance(unAssigned);
-        unAssigned = null;
+        addFromPartitionBalance();
         document.querySelector(".add-from-partition-modal-outer").classList.add("hide");
     }
 })
 document.querySelector(".add-from-partition-modal-outer").addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
         console.log("Enter Clicked")
-        addFromPartitionBalance(unAssigned);
-        unAssigned = null;
+        addFromPartitionBalance();
         document.querySelector(".add-from-partition-modal-outer").classList.add("hide");
     }
 })
 
-function addFromPartitionBalance(unassigned) {
+function addFromPartitionBalance() {
     if (
         activePartitionIndex === null ||
         activeExpenseIndex === null ||
@@ -1138,9 +1122,7 @@ function addFromPartitionBalance(unassigned) {
     const rawAmountAdded = document.getElementById("add-from-section-input").value;
     const amountAdded = parseAmount(rawAmountAdded);
     const partition = partitions[activePartitionIndex];
-    const currentUnassigned = partition.remainingAmount - partition.expenses.reduce(
-        (total, expense) => total + Number(expense.expenseRemainingAmount), 0
-    );
+    const currentUnassigned = getPartitionUnassignedFunds(partition);
 
     if (!hasAmount(rawAmountAdded) || !Number.isFinite(amountAdded) || amountAdded <= 0 || amountAdded > currentUnassigned) {
         showToast("Invalid or excessive amount!", "error");
