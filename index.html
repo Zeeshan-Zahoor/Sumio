@@ -55,6 +55,7 @@
     <link rel="stylesheet" href="about.css">
     <link rel="stylesheet" href="add_from_partition_modal.css">
     <link rel="stylesheet" href="update_progress.css">
+    <link rel="stylesheet" href="backup.css">
 
 </head>
 
@@ -406,6 +407,29 @@
         </div>
     </div>
 
+
+    <dialog class="backup-dialog" id="backup-dialog" aria-labelledby="backup-title">
+        <h2 id="backup-title">Review backup</h2>
+        <p id="backup-filename" class="backup-filename" hidden></p>
+        <dl id="backup-summary" class="backup-summary" hidden>
+            <div class="backup-wallet"><dt>Wallet balance</dt><dd id="backup-wallet"></dd></div>
+            <div><dt>Partitions</dt><dd id="backup-partitions"></dd></div>
+            <div><dt>Expense categories</dt><dd id="backup-expenses"></dd></div>
+            <div><dt>Recorded spends</dt><dd id="backup-spends"></dd></div>
+            <div><dt>Recorded credits</dt><dd id="backup-credits"></dd></div>
+        </dl>
+        <p id="backup-notice" class="backup-notice"></p>
+        <p id="backup-error" class="backup-error" role="alert" hidden></p>
+        <p id="backup-status" role="status" hidden></p>
+        <div class="backup-actions">
+            <button type="button" id="backup-export">Export current data</button>
+            <button type="button" id="backup-original" hidden>Export original data</button>
+            <button type="button" id="backup-cancel" autofocus>Cancel</button>
+            <button type="button" id="backup-confirm" disabled>Restore backup</button>
+            <button type="button" id="backup-retry" hidden>Retry recovery</button>
+            <button type="button" id="backup-keep" hidden>Keep saved records</button>
+        </div>
+    </dialog>
 
     <!-- update pop up  -->
     <div id="update-banner" class="update-banner-outer hide">

@@ -1,4 +1,10 @@
-const CACHE_NAME = "sumio-dev-v5.3.7";
+const CACHE_NAME = "sumio-dev-v5.3.9";
+
+self.addEventListener("message", (event) => {
+  if (event.data === "sumio:financial-lock-v1") {
+    event.ports[0]?.postMessage(event.data);
+  }
+});
 
 /* ================= STATIC ASSETS ================= */
 const STATIC_ASSETS = [
@@ -30,11 +36,14 @@ const STATIC_ASSETS = [
   "./theme-dark.css",
   "./theme-ivory.css",
   "./update_progress.css", 
+  "./backup.css",
 
   // JS
   "./script.js",
   "./finance.js",
   "./analytics.js",
+  "./backup.js",
+  "./financial-coordination.js",
 
   // Assets
   "./icons/icon-192.png",
