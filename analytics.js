@@ -3,7 +3,7 @@ import { readFinancialAmount } from "./finance.js";
 const asArray = (value) => Array.isArray(value) ? value : [];
 const asText = (value) => typeof value === "string" ? value : "";
 
-function readTimestamp(value) {
+export function readTransactionTimestamp(value) {
     if (value == null || value === "") return { timestamp: null, dateStatus: "missing" };
 
     // Require an explicit time zone. A credit remark or a loose date string
@@ -49,7 +49,7 @@ export function projectTransactions(partitions) {
                         type: entry.iscreditAmount ? "credit" : "spend",
                         amount,
                         remark: asText(entry.remark),
-                        ...readTimestamp(entry.createdAt),
+                        ...readTransactionTimestamp(entry.createdAt),
                         partition: partitionContext,
                         expense: expenseContext,
                         subDetail: subDetailContext

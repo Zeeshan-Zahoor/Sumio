@@ -7,6 +7,26 @@ import {
     getUnsectionedFunds,
     getWalletBalance
 } from "./finance.js";
+import { readTransactionTimestamp } from "./analytics.js";
+import {
+    BACKUP_FIELDS_KEY,
+    BackupError,
+    backupFromSnapshot,
+    getBackupPreview,
+    parseBackup,
+    readBackupSnapshot,
+    requireCurrentFinancialSnapshot,
+    snapshotFromBackup,
+    RESTORE_JOURNAL_KEY,
+    withFinancialLock
+} from "./backup.js";
+import {
+    keepFinancialSnapshot,
+    openFinancialCheckpoint,
+    recoverFinancialView,
+    requireFinancialCheckpoint,
+    saveCoordinatedSnapshot
+} from "./financial-coordination.js";
 
 console.log("Let's Write Some JavaScript");
 
@@ -85,14 +105,10 @@ import('https://unpkg.com/@studio-freight/lenis?module').then(({ default: Lenis 
 
 // App state
 let totalBalance = 0;
-
-let partitions;
-try {
-    partitions = JSON.parse(localStorage.getItem("partitions")) || [];
-} catch {
-    partitions = [];
-}
-
+let partitions = [];
+let loadedFinancialSnapshot;
+let financialController;
+let financialCheckpoint;
 
 // Track which partition index the expense modal is currently adding to
 let activePartitionIndex = null;
@@ -105,6 +121,111 @@ let appTheme;
 const parseAmount = (value) => Number(String(value ?? "").replace(/,/g, "").trim());
 const hasAmount = (value) => String(value ?? "").trim() !== "";
 const isValidAmount = (amount) => Number.isFinite(amount) && amount >= 0;
+const restoreNoticeKey = "sumio.restoreNotice";
+const financialNoticeKey = "sumio.financialNotice";
+const readOnlyMessage = "Saving is unavailable. Open Sumio in a supported browser and close any older Sumio tabs.";
+
+// The new worker waits for older controlled clients to close before activation.
+// A page opened during the update must prove which worker controls it.
+async function verifyFinancialController() {
+    const workers = navigator.serviceWorker;
+    if (!workers || !navigator.locks) return;
+    if (!workers.controller) {
+        await new Promise(resolve => {
+            const controllerChanged = () => {
+                clearTimeout(timer);
+                resolve();
+            };
+            const timer = setTimeout(() => {
+                workers.removeEventListener("controllerchange", controllerChanged);
+                resolve();
+            }, 3000);
+            workers.addEventListener("controllerchange", controllerChanged, { once: true });
+        });
+    }
+    const controller = workers.controller;
+    if (!controller) return;
+    const supported = await new Promise(resolve => {
+        const { port1, port2 } = new MessageChannel();
+        const finish = allowed => {
+            clearTimeout(timer);
+            port1.close();
+            resolve(allowed);
+        };
+        const timer = setTimeout(() => finish(false), 1000);
+        port1.onmessage = ({ data }) => finish(data === "sumio:financial-lock-v1");
+        controller.postMessage("sumio:financial-lock-v1", [port2]);
+    });
+    if (supported) financialController = controller;
+}
+
+const canWriteFinancialRecords = () => financialCheckpoint && financialController
+    && financialController === navigator.serviceWorker.controller;
+
+function withFinancialWrite(action) {
+    return withFinancialLock(navigator.locks, () => {
+        if (!canWriteFinancialRecords()) throw new BackupError(readOnlyMessage, "unsupported");
+        return action();
+    });
+}
+
+function reloadFinancialRecords(message) {
+    loadedFinancialSnapshot = undefined;
+    try {
+        sessionStorage.setItem(financialNoticeKey, message);
+    } catch {
+        showToast(message, "error", 6000);
+    }
+    window.location.reload();
+}
+
+async function changeFinancialRecords(change, expected = loadedFinancialSnapshot) {
+    const target = [activePartitionIndex, activeExpenseIndex, activeSubDetailElement];
+    const targetIsCurrent = () => target[0] === activePartitionIndex
+        && target[1] === activeExpenseIndex && target[2] === activeSubDetailElement;
+    try {
+        return await withFinancialWrite(async () => {
+            if (!expected) throw new BackupError("Reload Sumio to review the saved records.", "conflict");
+            await requireFinancialCheckpoint(financialCheckpoint, expected);
+            if (expected !== loadedFinancialSnapshot || !targetIsCurrent()) {
+                throw new BackupError("The saved records changed. Review the latest records and try again.", "conflict");
+            }
+            requireCurrentFinancialSnapshot(localStorage, expected);
+            const originalPartitions = structuredClone(partitions);
+            const originalBalance = totalBalance;
+            const commit = async keys => {
+                const after = { ...expected, ...keys };
+                await saveCoordinatedSnapshot(localStorage, financialCheckpoint, expected, after);
+                loadedFinancialSnapshot = after;
+                if (!targetIsCurrent()) throw new Error("The active financial view changed.");
+            };
+            try {
+                return await change(commit);
+            } catch (error) {
+                // Stop queued handlers before releasing the lock if the draft
+                // or its rendered view needs to be discarded.
+                const saved = loadedFinancialSnapshot !== expected;
+                if (!saved) {
+                    partitions = originalPartitions;
+                    totalBalance = originalBalance;
+                }
+                loadedFinancialSnapshot = undefined;
+                if (saved) throw new BackupError("Your change was saved. Sumio reloaded to refresh the display.", "render");
+                throw error;
+            }
+        });
+    } catch (error) {
+        if (error?.code === "unsupported") {
+            showToast(readOnlyMessage, "error", 6000);
+            return;
+        }
+        reloadFinancialRecords(error?.code === "render" ? error.message : error?.code === "conflict"
+            ? "Records changed in another Sumio tab. Your change was not saved. Review the latest records and try again."
+            : "The browser could not finish this change. Review your saved records before trying again.");
+    }
+}
+const htmlEntities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const escapeHTML = (value) => String(value).replace(/[&<>"']/g, character => htmlEntities[character]);
 
 const lightModeIcon = `<svg xmlns="http://www.w3.org/2000/svg" class="theme-icon"height="24px" viewBox="0 -960 960 960" width="24px" fill="#EFEFEF"><path d="M480-360q50 0 85-35t35-85q0-50-35-85t-85-35q-50 0-85 35t-35 85q0 50 35 85t85 35Zm0 80q-83 0-141.5-58.5T280-480q0-83 58.5-141.5T480-680q83 0 141.5 58.5T680-480q0 83-58.5 141.5T480-280ZM200-440H40v-80h160v80Zm720 0H760v-80h160v80ZM440-760v-160h80v160h-80Zm0 720v-160h80v160h-80ZM256-650l-101-97 57-59 96 100-52 56Zm492 496-97-101 53-55 101 97-57 59Zm-98-550 97-101 59 57-100 96-56-52ZM154-212l101-97 55 53-97 101-59-57Zm326-268Z"/></svg>`;
 
@@ -115,15 +236,52 @@ const darkModeIcon = `<svg xmlns="http://www.w3.org/2000/svg" class="theme-icon"
                 </svg>`;
 
 // Load data on page load
-window.onload = () => {
+window.onload = async () => {
     appTheme = localStorage.getItem("theme") || "dark";
-
     document.getElementById("theme-icon").innerHTML =
         appTheme === "ivory" ? lightModeIcon : darkModeIcon;
 
-    const savedBalance = localStorage.getItem("totalBalance");
+    let recovery;
+    try {
+        await verifyFinancialController();
+        if (financialController && window.indexedDB && window.crypto?.subtle) {
+            try {
+                financialCheckpoint = await openFinancialCheckpoint(window.indexedDB);
+            } catch {
+                // Without an independent checkpoint, the app stays read-only.
+            }
+        }
+        const load = async () => {
+            if (canWriteFinancialRecords()) {
+                recovery = await recoverFinancialView(localStorage, financialCheckpoint);
+                if (["none", "completed", "reverted"].includes(recovery.status)) {
+                    loadedFinancialSnapshot = recovery.snapshot;
+                }
+            } else {
+                const journal = localStorage.getItem(RESTORE_JOURNAL_KEY);
+                recovery = { status: journal === null ? "none" : "unsupported" };
+                if (journal === null) loadedFinancialSnapshot = readBackupSnapshot(localStorage);
+            }
+        };
+        if (navigator.locks) await withFinancialLock(navigator.locks, load);
+        else await load(); // Read-only on browsers without Web Locks.
+    } catch {
+        recovery = { status: "pending" };
+    }
+    if (!loadedFinancialSnapshot) {
+        showRestoreRecovery(recovery);
+        return;
+    }
+
+    const savedBalance = loadedFinancialSnapshot.totalBalance;
     if (savedBalance !== null) {
         totalBalance = parseFloat(savedBalance, 10);
+    }
+    try {
+        const savedPartitions = JSON.parse(loadedFinancialSnapshot.partitions);
+        if (Array.isArray(savedPartitions)) partitions = savedPartitions;
+    } catch {
+        // Leave the stored value untouched if it cannot be read.
     }
 
     // Ensure partitions become objects
@@ -148,6 +306,7 @@ window.onload = () => {
 
                 if (Array.isArray(expense.expenseDetails)) {
                     expenseDetails = expense.expenseDetails.map(detail => ({
+                        ...detail,
                         subDetailName: detail.subDetailName ?? "",
                         subDetailList: Array.isArray(detail.subDetailList)
                             ? detail.subDetailList
@@ -158,6 +317,7 @@ window.onload = () => {
 
                 // New format: expense is already an object
                 return {
+                    ...expense,
                     expenseName: expense.expenseName ?? "",
                     expenseAllocatedAmount: expense.expenseAllocatedAmount ?? 0,
                     expenseRemainingAmount: expense.expenseRemainingAmount ?? 0,
@@ -169,6 +329,7 @@ window.onload = () => {
 
         // Return normalized partition object
         return {
+            ...(typeof p === "string" ? {} : p),
             name,
             allocatedAmount,
             remainingAmount,
@@ -179,6 +340,30 @@ window.onload = () => {
 
 
     renderAllPartitions();
+    expenseTitle.contentEditable = String(Boolean(canWriteFinancialRecords()));
+
+    let confirmed = false;
+    let financialNotice;
+    try {
+        confirmed = sessionStorage.getItem(restoreNoticeKey) === "complete";
+        sessionStorage.removeItem(restoreNoticeKey);
+        financialNotice = sessionStorage.getItem(financialNoticeKey);
+        sessionStorage.removeItem(financialNoticeKey);
+    } catch {
+        // A notification is optional when session storage is unavailable.
+    }
+    if (financialNotice) {
+        showToast(financialNotice, "error", 6000);
+    } else if (recovery.status === "reverted") {
+        const action = recovery.kind === "restore" ? "restore" : "change";
+        showToast(`An interrupted ${action} was undone. Your original records were kept.`, "info", 4500);
+    } else if (confirmed || (recovery.status === "completed" && recovery.kind === "restore")) {
+        showToast("Backup restored successfully.", "success");
+    } else if (recovery.status === "completed") {
+        showToast("Your last financial change was saved.", "success");
+    } else if (!canWriteFinancialRecords()) {
+        showToast(readOnlyMessage, "info", 6000);
+    }
 };
 
 // Show/hide partition modal
@@ -266,7 +451,7 @@ document.querySelector(".add-modal")?.addEventListener("keydown", (e) => {
 
 
 //add amount 
-function addTotalAmount() {
+const addTotalAmount = () => changeFinancialRecords(async commit => {
     const rawAmount = document.getElementById("adding-amount").value;
     const amount = parseAmount(rawAmount);
 
@@ -278,15 +463,13 @@ function addTotalAmount() {
     }
 
     totalBalance += amount;
-    localStorage.setItem("totalBalance", totalBalance);
+    await commit({ totalBalance: String(totalBalance) });
     renderTotalBalance();
 
     //close modal
     document.querySelector(".add-modal").classList.add("hide");
     lenis.start();
-}
-
-
+});
 
 document.querySelector(".add-partition-section")?.addEventListener("click", (e) => {
     if (e.target.closest(".add-partition-btn")) {
@@ -296,7 +479,7 @@ document.querySelector(".add-partition-section")?.addEventListener("click", (e) 
     }
 })
 
-const editAmount = () => {
+const editAmount = () => changeFinancialRecords(async commit => {
     const rawAmount = enteredAmountInput.value.trim();
     const enteredAmount = parseAmount(rawAmount);
     if (rawAmount && Number.isFinite(enteredAmount)) {
@@ -310,14 +493,14 @@ const editAmount = () => {
             return;
         }
         totalBalance = enteredAmount;
-        localStorage.setItem("totalBalance", totalBalance);
+        await commit({ totalBalance: String(totalBalance) });
         renderTotalBalance()
     } else {
         showToast("❌ Invalid Amount!", "error");
     }
     editAmount_Win.classList.add("hide");
     lenis.start();
-};
+});
 
 // Create partition card (renders the partition and its own expenses)
 const createPartitionCard = (partitionObj, partIndex) => {
@@ -329,7 +512,7 @@ const createPartitionCard = (partitionObj, partIndex) => {
 
     partitionCard.innerHTML = `
         <div class="partition-details">
-            <h3 class="partition-title" contenteditable="true" >${partitionObj.name}</h3>
+            <h3 class="partition-title" contenteditable="${Boolean(canWriteFinancialRecords())}" >${escapeHTML(partitionObj.name)}</h3>
             <div class="partition-details-inner">
                 <h4>Balance: ₹${getPartitionRemainingAmount(partitionObj).toLocaleString('en-IN')}</h4>
                 <h5>Not yet assigned: ₹${unassigned.toLocaleString('en-IN')}</h5>
@@ -348,23 +531,10 @@ const createPartitionCard = (partitionObj, partIndex) => {
     // NOTE: partitionContainer is the element that contains all partition cards
     partitionContainer.appendChild(partitionCard);
 
-    ["keydown", "blur"].forEach((evt) => {
-        partitionCard.querySelector(".partition-title").addEventListener(evt, (e) => {
-            if (evt === "keydown" && e.key == "Enter") {
-                e.preventDefault();
-                e.target.blur();
-                if(!updatePartitionTitle(partitionCard, partIndex)) return;
-                showToast("Edited section name", "info");
-            }
-
-            if (evt == "blur") {
-                if(!updatePartitionTitle(partitionCard, partIndex)) return;
-                showToast("Edited section name", "info");
-            }
-
-
-        })
-    })
+    const title = partitionCard.querySelector(".partition-title");
+    watchInlineEdits(title, ".partition-title", async () => {
+        if (await updatePartitionTitle(partitionCard, partIndex)) showToast("Edited section name", "info");
+    });
 
     // Find this card's own expense-container to render its expenses inside it
     const myExpenseContainer = partitionCard.querySelector(".expense-container");
@@ -385,7 +555,7 @@ const createPartitionCard = (partitionObj, partIndex) => {
         card.className = "expense-card";
         card.innerHTML = `
             <div class="expense-details"> 
-                <h4>${expense.expenseName}</h4>
+                <h4>${escapeHTML(expense.expenseName)}</h4>
                 <h5>Balance: ₹${getExpenseRemainingAmount(expense).toLocaleString('en-IN')}</h5>
             </div>
             
@@ -402,19 +572,8 @@ const createPartitionCard = (partitionObj, partIndex) => {
         // Delete button for the expense (within this partition)
         card.querySelector(".delete-expense-btn").addEventListener("click", async (e) => {
             e.stopPropagation();
-            const confirmed = await confirmDelete();
-            if (confirmed) {
-                card.style.transition = "transform 0.5s ease, opacity 0.2s ease";
-                card.style.transform = "scale(0.5)";
-                card.style.opacity = "0";
-
-                card.addEventListener("transitionend", () => {
-                    deleteExpense(partIndex, expenseIndex);
-                }, { once: true });
-            } else {
-                return;
-            }
-
+            const expected = loadedFinancialSnapshot;
+            if (await confirmDelete()) deleteExpense(partIndex, expenseIndex, expected);
         });
 
         myExpenseContainer.appendChild(card);
@@ -438,39 +597,27 @@ const createPartitionCard = (partitionObj, partIndex) => {
         e.stopPropagation();
         const idx = Number(e.currentTarget.dataset.index);
 
-        const confirmed = await confirmDelete();
-        if (!confirmed) return;
-
-        partitionCard.style.transition = "transform 0.5s ease, opacity 0.2s ease";
-        partitionCard.style.transform = "scale(0.5)";
-        partitionCard.style.opacity = "0";
-        partitionCard.addEventListener("transitionend", () => {
-            deletePartition(idx);
-        }, { once: true });
-
-
-
+        const expected = loadedFinancialSnapshot;
+        if (await confirmDelete()) deletePartition(idx, expected);
     });
 }
 
-function updatePartitionTitle(partitionCard, partIndex) {
+const updatePartitionTitle = (partitionCard, partIndex) => changeFinancialRecords(async commit => {
     const newName = partitionCard.querySelector(".partition-title").innerText.trim();
 
     //update data
     if(partitions[partIndex].name === newName) return false;
     partitions[partIndex].name = newName;
-    localStorage.setItem("partitions", JSON.stringify(partitions));
+    await commit({ partitions: JSON.stringify(partitions) });
     return true;
-}
-
-
+});
 
 // Delete a partition
-const deletePartition = (partIndex) => {
+const deletePartition = (partIndex, expected) => changeFinancialRecords(async commit => {
     partitions.splice(partIndex, 1);
-    localStorage.setItem("partitions", JSON.stringify(partitions));
+    await commit({ partitions: JSON.stringify(partitions) });
     renderAllPartitions();
-};
+}, expected);
 
 // Render (clear + create) all partitions
 const renderAllPartitions = () => {
@@ -498,7 +645,7 @@ const renderTotalBalance = () => {
     unSectionedBalanceDisplay.innerText = `Un-sectioned: ₹${unsectioned.toLocaleString('en-IN')}`;
 }
 
-function addPartition() {
+const addPartition = () => changeFinancialRecords(async commit => {
     const partitionName = partitionInputName.value.trim();
     const rawPartitionAmount = partitionInputAmount.value;
     const partitionAmount = parseAmount(rawPartitionAmount);
@@ -510,7 +657,7 @@ function addPartition() {
         })
         if (partitionAmount + total <= totalBalance) { // intentionally allowed 0 amount allocation
             partitions.push({ name: partitionName, allocatedAmount: partitionAmount, remainingAmount: partitionAmount, expenses: [] });
-            localStorage.setItem("partitions", JSON.stringify(partitions));
+            await commit({ partitions: JSON.stringify(partitions) });
             renderAllPartitions();
             partitionInputName.value = "";
             partitionInputAmount.value = "";
@@ -523,9 +670,8 @@ function addPartition() {
             showToast("Opps! No enough balance.", "error");
         }
     }
-}
+});
 
-// handle adding partition
 partitionModal.addEventListener("keydown", (e) => {
     if (e.key == "Enter") {
         addPartition()
@@ -546,7 +692,7 @@ partitionModal.addEventListener("click", (e) => {
 });
 
 // Save expense inside the active partition
-function saveExpense() {
+const saveExpense = () => changeFinancialRecords(async commit => {
     const expenseName = expenseInput.value.trim();
     const rawExpenseAmount = expenseInputAmount.value;
     const expenseAmount = parseAmount(rawExpenseAmount);
@@ -581,7 +727,7 @@ function saveExpense() {
             expenseDetails: [],
             expenseDetailsTotal: 0
         });
-        localStorage.setItem("partitions", JSON.stringify(partitions));
+        await commit({ partitions: JSON.stringify(partitions) });
 
         renderAllPartitions();
         activePartitionIndex = null;
@@ -595,7 +741,7 @@ function saveExpense() {
     } else {
         showToast("Opps! No enough balance in the current partition.", "error");
     }
-}
+});
 
 saveExpenseBtn.addEventListener("click", () => {
     saveExpense()
@@ -618,32 +764,34 @@ cancelExpenseBtn?.addEventListener("click", () => {
 });
 
 // Delete an expense from a partition
-const deleteExpense = (partitionIndex, expenseIndex) => {
+const deleteExpense = (partitionIndex, expenseIndex, expected) => changeFinancialRecords(async commit => {
     const p = partitions[partitionIndex];
     if (!p) return;
     p.expenses.splice(expenseIndex, 1);
-    localStorage.setItem("partitions", JSON.stringify(partitions));
+    await commit({ partitions: JSON.stringify(partitions) });
     renderAllPartitions();
-};
+}, expected);
 
 // Expense details (open modal when expense clicked)
 const expenseTitle = document.getElementById("modal-expense-name");
 
-expenseTitle.addEventListener("blur", () => {
-    if (!updateExpenseTitle()) return;
-    showToast("Edited expense name", "info");
-}, true);
+function watchInlineEdits(container, selector, save) {
+    let enterTarget;
+    container.addEventListener("keydown", event => {
+        if (event.key !== "Enter" || !event.target.matches(selector)) return;
+        event.preventDefault();
+        enterTarget = event.target;
+        enterTarget.blur();
+        enterTarget = null;
+        save(event);
+    });
+    container.addEventListener("blur", event => {
+        if (event.target !== enterTarget && event.target.matches(selector)) save(event);
+    }, true);
+}
 
-expenseTitle.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter") return;
-
-    e.preventDefault();
-
-    if (updateExpenseTitle()) {
-        showToast("Edited expense name", "info");
-    }
-
-    e.target.blur();
+watchInlineEdits(expenseTitle, "#modal-expense-name", async () => {
+    if (await updateExpenseTitle()) showToast("Edited expense name", "info");
 });
 
 const openExpense = (expenseName, partitionIndex, expenseIndex) => {
@@ -678,7 +826,7 @@ const openExpense = (expenseName, partitionIndex, expenseIndex) => {
 
 };
 
-function updateExpenseTitle() {
+const updateExpenseTitle = () => changeFinancialRecords(async commit => {
     const newName = expenseTitle.innerText.trim();
 
      const expense = partitions[activePartitionIndex]
@@ -689,12 +837,11 @@ function updateExpenseTitle() {
     
     expense.expenseName = newName;
 
-    localStorage.setItem("partitions", JSON.stringify(partitions));
+    await commit({ partitions: JSON.stringify(partitions) });
 
     renderAllPartitions();   // update card title outside modal
     return true;
-}
-
+});
 
 function closeExpense() {
     if (expenseDetails_Model) {
@@ -821,10 +968,9 @@ const deleteSVG = `<svg class="clear-detail-btn" width="22px" height="64px" view
 
 
 function renderSpendTimestamp(createdAt) {
-    if (typeof createdAt !== "string") return "";
-
-    const date = new Date(createdAt);
-    if (Number.isNaN(date.getTime())) return "";
+    const { timestamp } = readTransactionTimestamp(createdAt);
+    if (timestamp === null) return "";
+    const date = new Date(timestamp);
 
     const day = date.toLocaleDateString("en-GB", {
         day: "numeric", month: "short", year: "numeric"
@@ -840,9 +986,9 @@ function renderSpendEntry(listContainer, entry, index) {
     listContainer.insertAdjacentHTML("beforeend", `
         <div class="individual-detail" data-spent-index="${index}" tabindex="0">
             <div class="spend-detail-span-box">
-                <span class="spend-detail-span">- ₹</span><span class="spend-detail-span amount-span" contenteditable="true">${entry.amount.toLocaleString('en-IN')}</span>
+                <span class="spend-detail-span">- ₹</span><span class="spend-detail-span amount-span" contenteditable="${Boolean(canWriteFinancialRecords())}">${entry.amount.toLocaleString('en-IN')}</span>
                 <span class="spend-detail-span remark-parentheses-open">(</span>
-                <span class="spend-detail-span remark-span" contenteditable="true"> ${entry.remark}</span>
+                <span class="spend-detail-span remark-span" contenteditable="${Boolean(canWriteFinancialRecords())}"> ${escapeHTML(entry.remark)}</span>
                 <span class="spend-detail-span remark-parentheses-close">)</span>
                 ${renderSpendTimestamp(entry.createdAt)}
             </div>
@@ -851,7 +997,7 @@ function renderSpendEntry(listContainer, entry, index) {
         <div class="line"></div>`);
 }
 
-function addExpenseEntry() {
+const addExpenseEntry = () => changeFinancialRecords(async commit => {
     if (
         activePartitionIndex === null ||
         activeExpenseIndex === null ||
@@ -879,8 +1025,6 @@ function addExpenseEntry() {
 
         partitions[activePartitionIndex]
             .expenses[activeExpenseIndex].expenseRemainingAmount = remaining
-        remainingProgressionRing.setAttribute('data-spent', `${remaining}`);
-        loadProgressionBars()
 
 
         const subDetail = partitions[activePartitionIndex]
@@ -892,16 +1036,14 @@ function addExpenseEntry() {
             createdAt: new Date().toISOString()
         };
         subDetail.subDetailList.push(entry);
-        renderSpendEntry(listContainer, entry, subDetail.subDetailList.length - 1);
 
         //update
         subDetail.subDetailTotal += spendingAmount;
-        activeSubDetailElement.querySelector('.sub-detail-total').textContent = `Total: ₹${(subDetail.subDetailTotal).toLocaleString("en-IN")}`
-
-        //save to the local storage back
-        localStorage.setItem("partitions", JSON.stringify(partitions));
-        localStorage.setItem("totalBalance", totalBalance);
-
+        await commit({ partitions: JSON.stringify(partitions), totalBalance: String(totalBalance) });
+        remainingProgressionRing.setAttribute('data-spent', `${remaining}`);
+        loadProgressionBars();
+        renderSpendEntry(listContainer, entry, subDetail.subDetailList.length - 1);
+        activeSubDetailElement.querySelector('.sub-detail-total').textContent = `Total: ₹${subDetail.subDetailTotal.toLocaleString("en-IN")}`;
 
         //Close modal and Clear input fields
         document.querySelector(".spend-modal").classList.add("hide");
@@ -910,7 +1052,7 @@ function addExpenseEntry() {
     } else {
         showToast("Invalid or excessive amount!", "error");
     }
-}
+});
 
 // Add expense entry
 document.getElementById("enter-spend-btn").addEventListener("click", () => {
@@ -923,7 +1065,7 @@ document.querySelector(".spend-modal-inner").addEventListener("keydown", (e) => 
     }
 })
 
-function addCreditAmount() {
+const addCreditAmount = () => changeFinancialRecords(async commit => {
     if (
         activePartitionIndex === null ||
         activeExpenseIndex === null ||
@@ -943,12 +1085,6 @@ function addCreditAmount() {
 
     const previousAllocatedAmount = Number(allocatedProgressRing.getAttribute("data-total"));
     const previousRemainingAmount = Number(remainingProgressionRing.getAttribute("data-spent"));
-    allocatedProgressRing.setAttribute('data-total', `${previousAllocatedAmount + creditedAmount}`)
-    allocatedProgressRing.setAttribute('data-spent', `${previousAllocatedAmount + creditedAmount}`)
-
-    remainingProgressionRing.setAttribute('data-spent', `${previousRemainingAmount + creditedAmount}`)
-    remainingProgressionRing.setAttribute('data-total', `${previousAllocatedAmount + creditedAmount}`)
-
     //update in storage data
     const currExpense = partitions[activePartitionIndex].expenses[activeExpenseIndex];
     currExpense.expenseAllocatedAmount += creditedAmount;
@@ -972,6 +1108,13 @@ function addCreditAmount() {
         }
     )
 
+    await commit({ partitions: JSON.stringify(partitions), totalBalance: String(totalBalance) });
+    allocatedProgressRing.setAttribute('data-total', `${previousAllocatedAmount + creditedAmount}`)
+    allocatedProgressRing.setAttribute('data-spent', `${previousAllocatedAmount + creditedAmount}`)
+
+    remainingProgressionRing.setAttribute('data-spent', `${previousRemainingAmount + creditedAmount}`)
+    remainingProgressionRing.setAttribute('data-total', `${previousAllocatedAmount + creditedAmount}`)
+
     listContainer.insertAdjacentHTML(
         "beforeend", `<div class="individual-credit-detail" data-spent-index = "${(subDetail.subDetailList.length) - 1}">
                         <span class="credit-detail-span"> ₹${creditedAmount.toLocaleString('en-IN')} <br> Credited on ${(new Date).toDateString()}</span>
@@ -983,80 +1126,71 @@ function addCreditAmount() {
 
     loadProgressionBars()
 
-    //save back to storage
-    localStorage.setItem("partitions", JSON.stringify(partitions))
-    localStorage.setItem("totalBalance", totalBalance)
-
     document.getElementById("crediting-amount").value = "";
     document.querySelector(".credit-modal").classList.add("hide");
-}
+});
 
 // delete credited detail amount
 document.querySelector(".detail").addEventListener("click", (e) => {
     const clearBtn = e.target.closest(".clear-credit-detail-btn");
     if (!clearBtn) return;
+    changeFinancialRecords(async commit => {
 
-    const subDetailEl = clearBtn.closest(".sub-details");
-    const creditEl = clearBtn.closest(".individual-credit-detail");
+        const subDetailEl = clearBtn.closest(".sub-details");
+        const creditEl = clearBtn.closest(".individual-credit-detail");
 
-    if (!subDetailEl || !creditEl) return;
+        if (!subDetailEl || !creditEl) return;
 
-    const subDetailIndex = Number(subDetailEl.dataset.subIndex);
-    const currSubListIndex = Number(creditEl.dataset.spentIndex);
+        const subDetailIndex = Number(subDetailEl.dataset.subIndex);
+        const currSubListIndex = Number(creditEl.dataset.spentIndex);
 
-    const currSubDetail =
-        partitions[activePartitionIndex]
-            ?.expenses[activeExpenseIndex]
-            ?.expenseDetails[subDetailIndex];
+        const currSubDetail =
+            partitions[activePartitionIndex]
+                ?.expenses[activeExpenseIndex]
+                ?.expenseDetails[subDetailIndex];
 
-    if (!currSubDetail) return;
+        if (!currSubDetail) return;
 
-    const entry = currSubDetail.subDetailList[currSubListIndex];
-    if (!entry || typeof entry.amount !== "number") return;
+        const entry = currSubDetail.subDetailList[currSubListIndex];
+        if (!entry || typeof entry.amount !== "number") return;
 
-    const deletableAmount = entry.amount;
-
-
-    const previousAllocatedAmount = Number(allocatedProgressRing.getAttribute("data-total"))
-    const previousRemainingAmount = Number(remainingProgressionRing.getAttribute("data-spent"))
-    allocatedProgressRing.setAttribute('data-total', `${previousAllocatedAmount - deletableAmount}`)
-    allocatedProgressRing.setAttribute('data-spent', `${previousAllocatedAmount - deletableAmount}`)
-
-    remainingProgressionRing.setAttribute('data-spent', `${previousRemainingAmount - deletableAmount}`)
-    remainingProgressionRing.setAttribute('data-total', `${previousAllocatedAmount - deletableAmount}`)
+        const deletableAmount = entry.amount;
 
 
-    //   data updates 
+        const previousAllocatedAmount = Number(allocatedProgressRing.getAttribute("data-total"))
+        const previousRemainingAmount = Number(remainingProgressionRing.getAttribute("data-spent"))
+        // Data updates
 
-    // Partition
-    partitions[activePartitionIndex].allocatedAmount -= deletableAmount;
-    partitions[activePartitionIndex].remainingAmount -= deletableAmount;
+        // Partition
+        partitions[activePartitionIndex].allocatedAmount -= deletableAmount;
+        partitions[activePartitionIndex].remainingAmount -= deletableAmount;
 
-    // Expense
-    const expense = partitions[activePartitionIndex].expenses[activeExpenseIndex];
-    expense.expenseRemainingAmount -= deletableAmount;
+        // Expense
+        const expense = partitions[activePartitionIndex].expenses[activeExpenseIndex];
+        expense.expenseRemainingAmount -= deletableAmount;
 
-    expense.expenseAllocatedAmount -= deletableAmount;
+        expense.expenseAllocatedAmount -= deletableAmount;
 
-    // Total balance
-    totalBalance -= deletableAmount;
+        // Total balance
+        totalBalance -= deletableAmount;
 
-    // Remove entry
-    currSubDetail.subDetailList.splice(currSubListIndex, 1);
+        // Remove entry
+        currSubDetail.subDetailList.splice(currSubListIndex, 1);
 
 
-    // transition
-    creditEl.classList.add("delete");
+        await commit({ partitions: JSON.stringify(partitions), totalBalance: String(totalBalance) });
+        allocatedProgressRing.setAttribute('data-total', `${previousAllocatedAmount - deletableAmount}`)
+        allocatedProgressRing.setAttribute('data-spent', `${previousAllocatedAmount - deletableAmount}`)
 
-    setTimeout(() => {
-        localStorage.setItem("partitions", JSON.stringify(partitions));
-        localStorage.setItem("totalBalance", totalBalance);
+        remainingProgressionRing.setAttribute('data-spent', `${previousRemainingAmount - deletableAmount}`)
+        remainingProgressionRing.setAttribute('data-total', `${previousAllocatedAmount - deletableAmount}`)
+
 
         loadProgressionBars();
         renderAllPartitions();
         renderAllExpenseDetails();
         renderTotalBalance();
-    }, 200);
+    });
 });
 
 //Add credit amount
@@ -1109,7 +1243,7 @@ document.querySelector(".add-from-partition-modal-outer").addEventListener("keyd
     }
 })
 
-function addFromPartitionBalance() {
+const addFromPartitionBalance = () => changeFinancialRecords(async commit => {
     if (
         activePartitionIndex === null ||
         activeExpenseIndex === null ||
@@ -1133,6 +1267,8 @@ function addFromPartitionBalance() {
     partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseAllocatedAmount += amountAdded;
     partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseRemainingAmount += amountAdded;
 
+    await commit({ partitions: JSON.stringify(partitions) });
+
     //update progresion rings
     allocatedProgressRing.setAttribute('data-total', `${partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseAllocatedAmount}`);
     allocatedProgressRing.setAttribute('data-spent', `${partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseAllocatedAmount}`);
@@ -1141,14 +1277,10 @@ function addFromPartitionBalance() {
     remainingProgressionRing.setAttribute('data-spent', `${partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseRemainingAmount}`);
 
 
-    localStorage.setItem("partitions", JSON.stringify(partitions));
     renderAllPartitions();
     loadProgressionBars();
     document.getElementById("add-from-section-input").value = "";
-}
-
-
-
+});
 
 // Add-subdetail button
 const addSubDetailModal = document.querySelector(".add-sub-detail-modal")
@@ -1164,7 +1296,7 @@ if (addSubDetailBtn) {
     })
 }
 
-function saveSubDetail() {
+const saveSubDetail = () => changeFinancialRecords(async commit => {
     if (
         activePartitionIndex === null ||
         activeExpenseIndex === null
@@ -1183,7 +1315,7 @@ function saveSubDetail() {
     partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseDetails.push(subDetailObject)
 
     //save to the local storage back
-    localStorage.setItem("partitions", JSON.stringify(partitions));
+    await commit({ partitions: JSON.stringify(partitions) });
 
     const expense =
         partitions[activePartitionIndex].expenses[activeExpenseIndex];
@@ -1197,7 +1329,7 @@ function saveSubDetail() {
         document.getElementById("input-sub-detail-name").value = "";
         addSubDetailModal.classList.add("hide");
     }, 100)
-}
+});
 
 document.getElementById("input-sub-detail-name").addEventListener("keydown", (e) => {
     if (e.key == "Enter") {
@@ -1217,7 +1349,7 @@ const createSubExpense = (subDetailObject, subDetailIndex, container) => {
     const subDetailContent = `
         <div class="sub-details" data-sub-index="${subDetailIndex}">
             <div class="sub-detail-name">
-                <h4 contenteditable="true" class="sub-detail-title">${subDetailObject.subDetailName}</h4>
+                <h4 contenteditable="${Boolean(canWriteFinancialRecords())}" class="sub-detail-title">${escapeHTML(subDetailObject.subDetailName)}</h4>
                 ${svg}
             </div>
             <div class="sub-detail-list"></div>
@@ -1246,7 +1378,7 @@ const createSubExpense = (subDetailObject, subDetailIndex, container) => {
         } else {
             listContainer.insertAdjacentHTML(
                 "beforeend", `<div class="individual-credit-detail" data-spent-index = "${idx++}">
-                        <span class="credit-detail-span"> ₹${(expenseEntry.amount).toLocaleString('en-IN')} <br> ${expenseEntry.remark}</span>
+                        <span class="credit-detail-span"> ₹${(expenseEntry.amount).toLocaleString('en-IN')} <br> ${escapeHTML(expenseEntry.remark)}</span>
                         <div class="clear-credit-detail-btn">
                             <svg xmlns="http://www.w3.org/2000/svg"  height="20px" viewBox="0 -960 960 960" width="20px" fill="#EFEFEF"><path d="m336-280-56-56 144-144-144-143 56-56 144 144 143-144 56 56-144 143 144 144-56 56-143-144-144 144Z"/></svg>
                         </div>
@@ -1261,7 +1393,7 @@ const createSubExpense = (subDetailObject, subDetailIndex, container) => {
 
 
 // for inline name editing
-function updateSubDetailTitle(e) {
+const updateSubDetailTitle = (e) => changeFinancialRecords(async commit => {
     const newName = e.target.innerText.trim();
     const subDetailEl = e.target.closest(".sub-details");
     if (!subDetailEl) return;
@@ -1277,11 +1409,11 @@ function updateSubDetailTitle(e) {
 
     subDetail.subDetailName = newName;
 
-    localStorage.setItem("partitions", JSON.stringify(partitions));
+    await commit({ partitions: JSON.stringify(partitions) });
     return true;
-}
+});
 
-function updateEntryRemark(e) {
+const updateEntryRemark = (e) => changeFinancialRecords(async commit => {
     const newRemark = e.target.innerText.trim();
     const subDetailEl = e.target.closest(".sub-details");
     if (!subDetailEl) return;
@@ -1299,11 +1431,11 @@ function updateEntryRemark(e) {
         return false;
     } 
     subList[remarkIndex].remark = newRemark;
-    localStorage.setItem("partitions", JSON.stringify(partitions));
+    await commit({ partitions: JSON.stringify(partitions) });
     return true;
-}
+});
 
-function updateEntryAmount(e) {
+const updateEntryAmount = (e) => changeFinancialRecords(async commit => {
     let remaining = Number(remainingProgressionRing.getAttribute('data-spent'));
     const subDetailEl = e.target.closest(".sub-details");
     if (!subDetailEl) return;
@@ -1342,69 +1474,27 @@ function updateEntryAmount(e) {
 
         partitions[activePartitionIndex]
             .expenses[activeExpenseIndex].expenseRemainingAmount = remaining
-        remainingProgressionRing.setAttribute('data-spent', `${remaining}`);
-        
-        loadProgressionBars();
     } else {
         showToast("Invalid or execessive amount", "error");
         return;
     }
     
-    localStorage.setItem("partitions", JSON.stringify(partitions));
-    localStorage.setItem("totalBalance", totalBalance);
+    await commit({ partitions: JSON.stringify(partitions), totalBalance: String(totalBalance) });
+    remainingProgressionRing.setAttribute('data-spent', `${remaining}`);
     renderAllPartitions();
     renderAllExpenseDetails();
     return true;
-}
+});
 
-document.querySelector(".detail").addEventListener("blur", (e) => {
-    if (!e.target.classList.contains("sub-detail-title") && !e.target.classList.contains("remark-span") && !e.target.classList.contains("amount-span")) {
-        return;
-    }
-    else if (e.target.classList.contains("sub-detail-title")) {
-        if(!updateSubDetailTitle(e)) return;
+watchInlineEdits(detail, ".sub-detail-title, .remark-span, .amount-span", async event => {
+    if (event.target.matches(".sub-detail-title") && await updateSubDetailTitle(event)) {
         showToast("Edited sub-detail name", "info");
-    } else if(e.target.classList.contains("remark-span")){
-        if(!updateEntryRemark(e)) return;
+    } else if (event.target.matches(".remark-span") && await updateEntryRemark(event)) {
         showToast("Edited remark", "info");
-    } else {
-        if(!updateEntryAmount(e)) return;
+    } else if (event.target.matches(".amount-span") && await updateEntryAmount(event)) {
         showToast("Edited amount", "info");
     }
-
-}, true);// for blur
-
-document.querySelector(".detail").addEventListener("keydown", (e) => {
-    if (!e.target.classList.contains("sub-detail-title") && !e.target.classList.contains("remark-span") && !e.target.classList.contains("amount-span")) {
-        return;
-    }
-
-    if (e.key == "Enter") {
-        e.preventDefault();
-        if (e.target.classList.contains("sub-detail-title")) {
-            if(!updateSubDetailTitle(e)) {
-                e.target.blur(); //remve focus
-                return;
-            }
-            showToast("Edited sub-detail name", "info");
-        } else if(e.target.classList.contains("remark-span")){
-            if(!updateEntryRemark(e)) {
-                e.target.blur(); //remve focus
-                return;
-            }
-            showToast("Edited remark", "info");
-        } else {
-            if(!updateEntryAmount(e)) {
-                e.target.blur(); //remve focus
-                return;
-            }
-            showToast("Edited amount", "info");
-        }
-        e.target.blur(); //remve focus
-    }
-
-})
-
+});
 
 const renderAllExpenseDetails = () => {
     const detailContainer = document.querySelector(".detail");
@@ -1413,16 +1503,6 @@ const renderAllExpenseDetails = () => {
     const expenseDetails = partitions[activePartitionIndex]
         .expenses[activeExpenseIndex]
         .expenseDetails
-
-    //re calculate thee expenseDetailsTotal
-    let currExpenseDetailsTotal = 0;
-    expenseDetails.forEach((subDetail) =>  {
-        currExpenseDetailsTotal += subDetail.subDetailTotal;
-    })
-
-    //update in memory
-    partitions[activePartitionIndex]
-        .expenses[activeExpenseIndex].expenseDetailsTotal = currExpenseDetailsTotal;
 
     if (expenseDetails) {
         expenseDetails.forEach((subDetailObject, i) => {
@@ -1433,7 +1513,6 @@ const renderAllExpenseDetails = () => {
 
 
     loadProgressionBars()
-    localStorage.setItem("partitions", JSON.stringify(partitions));
 };
 
 
@@ -1445,53 +1524,51 @@ cancelSubDetailName.addEventListener("click", () => {
 
 document.querySelector(".btn-delete-delete-entry")?.addEventListener("click", () => {
     if (!pendingDelete) return;
+    const { expected } = pendingDelete;
+    changeFinancialRecords(async commit => {
+        if (!pendingDelete) return;
 
-    const { currSubDetail, deletableAmount, currSubListIndex } = pendingDelete;
-    //subtract from sub detail total and expense total
-    currSubDetail.subDetailTotal -= deletableAmount
-    partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseDetailsTotal -= deletableAmount;
+        const { currSubDetail, deletableAmount, currSubListIndex } = pendingDelete;
+        //subtract from sub detail total and expense total
+        currSubDetail.subDetailTotal -= deletableAmount
+        partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseDetailsTotal -= deletableAmount;
 
-    //add to partition balance
-    partitions[activePartitionIndex].remainingAmount += deletableAmount
+        //add to partition balance
+        partitions[activePartitionIndex].remainingAmount += deletableAmount
 
-    //add to active expense balance
-    partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseRemainingAmount += deletableAmount
+        //add to active expense balance
+        partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseRemainingAmount += deletableAmount
 
-    //update progression ring
-    const remaining = Number(remainingProgressionRing.getAttribute('data-spent'))
-    remainingProgressionRing.setAttribute('data-spent', `${remaining + deletableAmount}`)
+        totalBalance += deletableAmount
 
-    totalBalance += deletableAmount
+        // remove from the list
+        currSubDetail.subDetailList.splice(currSubListIndex, 1)
 
-    // remove from the list
-    currSubDetail.subDetailList.splice(currSubListIndex, 1)
+        await commit({ partitions: JSON.stringify(partitions), totalBalance: String(totalBalance) });
+        pendingDelete = null;
+        remainingProgressionRing.setAttribute('data-spent', `${partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseRemainingAmount}`);
 
-    //save back to storage
-    localStorage.setItem("partitions", JSON.stringify(partitions))
-    localStorage.setItem("totalBalance", totalBalance)
+        document.querySelector(".delete-overlay").classList.add("hide");
 
-    document.querySelector(".delete-overlay").classList.add("hide");
+        showToast("Entry deleted 🗑️", "info");
 
-    showToast("Entry deleted 🗑️", "info");
-
-    setTimeout(() => {
-        loadProgressionBars()
-        renderAllPartitions()
-        renderAllExpenseDetails()
-        renderTotalBalance()
-    }, 200)
-})
+        loadProgressionBars();
+        renderAllPartitions();
+        renderAllExpenseDetails();
+        renderTotalBalance();
+    }, expected);
+});
 
 // Clear individual expense
 let pendingDelete = null;
 
 function openDeleteModal({ currSubDetail, deletableAmount, currSubListIndex }) {
-    pendingDelete = { currSubDetail, deletableAmount, currSubListIndex };
+    pendingDelete = { currSubDetail, deletableAmount, currSubListIndex, expected: loadedFinancialSnapshot };
 
     document.querySelector(".delete-info").innerHTML = `
       <strong>₹${deletableAmount.toLocaleString('en-IN')}</strong> from 
-      <strong>${currSubDetail.subDetailName}</strong><br>
-      <span>(${currSubDetail.subDetailList[currSubListIndex].remark})</span>
+      <strong>${escapeHTML(currSubDetail.subDetailName)}</strong><br>
+      <span>(${escapeHTML(currSubDetail.subDetailList[currSubListIndex].remark)})</span>
     `;
 
     document.querySelector(".delete-overlay").classList.remove("hide");
@@ -1532,22 +1609,13 @@ document.querySelector(".detail").addEventListener("click", async (e) => {
             return;
         }
 
-        const confirmed = await confirmDelete()
-        if (!confirmed) return
-        // remove from data
-        partitions[activePartitionIndex]
-            .expenses[activeExpenseIndex]
-            .expenseDetails.splice(subIndex, 1);
-
-        subDetail.style.transition = "transform 0.2s ease, opacity 0.2s ease";
-        subDetail.style.transform = "scale(0.5)";
-        subDetail.style.opacity = "0";
-
-        subDetail.addEventListener("transitionend", () => {
-            localStorage.setItem("partitions", JSON.stringify(partitions));
-            renderAllExpenseDetails()
-        }, { once: true });
-
+        const expected = loadedFinancialSnapshot;
+        if (!await confirmDelete()) return;
+        changeFinancialRecords(async commit => {
+            partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseDetails.splice(subIndex, 1);
+            await commit({ partitions: JSON.stringify(partitions) });
+            renderAllExpenseDetails();
+        }, expected);
     }
 });
 
@@ -1677,68 +1745,179 @@ drawerCloseBtn.addEventListener("click", closeDrawer);
 
 
 
-//Export and Import Data functionality
-document.getElementById("export-btn").addEventListener("click", () => {
-    const data = {
-        partitions,
-        totalBalance
-    }
-
+function downloadBackup(data, filename = "sumio-data-backup.json") {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "sumio-data-backup.json";
+const backupElement = (name) => document.getElementById(`backup-${name}`);
+const backupDialog = backupElement("dialog");
+const restoreButton = backupElement("confirm");
+let pendingBackup;
+let restoreRecovery;
+let restoreInProgress = false;
+let reviewRequest = 0;
 
-    a.click();
-    URL.revokeObjectURL(url);
+function backupMessage(name, message = "") {
+    const element = backupElement(name);
+    element.textContent = message;
+    element.hidden = !message;
+}
 
-    setTimeout(() => {
-        showToast("Data Exported Successfully!", "success");
-    }, 1000)
-})
+const withFinancialRead = (read) => navigator.locks ? withFinancialLock(navigator.locks, read) : read();
+
+async function exportSavedBackup() {
+    try {
+        const data = await withFinancialRead(() => backupFromSnapshot(readBackupSnapshot(localStorage)));
+        downloadBackup(data);
+        if (backupDialog.open) backupMessage("status", "Current backup download started.");
+        else showToast("Backup download started.", "success");
+    } catch {
+        if (backupDialog.open) backupMessage("status", "The saved records could not be read for export.");
+        else showToast("The saved records could not be read for export.", "error");
+    }
+}
+
+document.getElementById("export-btn").addEventListener("click", exportSavedBackup);
+backupElement("export").addEventListener("click", exportSavedBackup);
+
+async function reviewBackup(file) {
+    const request = ++reviewRequest;
+    pendingBackup = null;
+    backupElement("title").textContent = "Review backup";
+    backupMessage("filename", file.name);
+    backupMessage("notice");
+    backupMessage("error");
+    backupMessage("status");
+    backupElement("summary").hidden = true;
+    restoreButton.disabled = true;
+    if (!drawerOverlay.classList.contains("hide")) closeDrawer();
+    backupDialog.showModal();
+
+    try {
+        const data = parseBackup(await file.text());
+        if (!backupDialog.open || request !== reviewRequest) return;
+        const before = await withFinancialRead(() => readBackupSnapshot(localStorage));
+        if (!backupDialog.open || request !== reviewRequest) return;
+        const preview = getBackupPreview(data);
+        backupElement("wallet").textContent = `₹${preview.walletBalance.toLocaleString("en-IN", { maximumSignificantDigits: 21 })}`;
+        backupElement("partitions").textContent = preview.partitionCount;
+        backupElement("expenses").textContent = preview.expenseCount;
+        backupElement("spends").textContent = preview.spendCount;
+        backupElement("credits").textContent = preview.creditCount;
+        const notice = ["Restoring this backup replaces the financial records saved on this device."];
+        if (preview.undatedSpendCount) {
+            notice.push(`Spends with no saved date will remain undated (${preview.undatedSpendCount}).`);
+        }
+        if (preview.invalidTimestampCount) {
+            notice.push(`Unrecognized timestamps will be kept as supplied (${preview.invalidTimestampCount}).`);
+        }
+        backupMessage("notice", notice.join(" "));
+        backupElement("summary").hidden = false;
+        pendingBackup = { data, before };
+        restoreButton.disabled = !canWriteFinancialRecords();
+        if (restoreButton.disabled) backupMessage("status", readOnlyMessage);
+    } catch (error) {
+        if (backupDialog.open && request === reviewRequest) {
+            backupMessage("error", error.code === "invalid" ? error.message : "The selected backup could not be read.");
+        }
+    }
+}
 
 document.getElementById("import-btn").addEventListener("click", () => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = ".json";
-
+    input.accept = ".json,application/json";
     input.onchange = () => {
         const file = input.files[0];
-        const reader = new FileReader();
-
-        reader.onload = () => {
-            try {
-                const data = JSON.parse(reader.result);
-
-                partitions = data.partitions || [];
-                totalBalance = data.totalBalance || 0;
-
-                localStorage.setItem("partitions", JSON.stringify(partitions));
-                localStorage.setItem("totalBalance", totalBalance);
-
-                // flag for toast after reload
-                localStorage.setItem("importSuccess", "true");
-
-                window.location.reload(true);
-            } catch (err) {
-                showToast("Invalid file format ❌");
-            }
-        }
-
-        reader.readAsText(file);
-    }
+        if (file) reviewBackup(file);
+    };
     input.click();
-})
+});
 
-window.addEventListener("load", () => {
-    if (localStorage.getItem("importSuccess") === "true") {
-        showToast("Data imported successfully!");
-        localStorage.removeItem("importSuccess");
+backupElement("cancel").addEventListener("click", () => backupDialog.close());
+backupDialog.addEventListener("cancel", (event) => {
+    if (restoreRecovery || restoreInProgress) event.preventDefault();
+});
+backupDialog.addEventListener("close", () => {
+    if (!backupDialog.open) pendingBackup = null;
+});
+
+restoreButton.addEventListener("click", async () => {
+    if (!pendingBackup || restoreInProgress) return;
+    const { data, before } = pendingBackup;
+    restoreInProgress = true;
+    restoreButton.disabled = true;
+    backupElement("cancel").disabled = true;
+    backupMessage("error");
+    try {
+        await withFinancialWrite(async () => {
+            if (!loadedFinancialSnapshot) throw new BackupError("Reload Sumio before restoring a backup.", "conflict");
+            await requireFinancialCheckpoint(financialCheckpoint, loadedFinancialSnapshot);
+            requireCurrentFinancialSnapshot(localStorage, loadedFinancialSnapshot);
+            await saveCoordinatedSnapshot(localStorage, financialCheckpoint, before, snapshotFromBackup(data), "restore");
+            loadedFinancialSnapshot = undefined;
+        });
+        try {
+            sessionStorage.setItem(restoreNoticeKey, "complete");
+        } catch {
+            // The restore is already saved when session storage is unavailable.
+        }
+        window.location.reload();
+    } catch (error) {
+        if (error.code === "recovery") {
+            window.location.reload();
+            return;
+        }
+        backupMessage("error", error.code ? error.message : "The browser could not complete the restore.");
+        restoreInProgress = false;
+        restoreButton.disabled = error.code === "conflict" || error.code === "unsupported";
+        backupElement("cancel").disabled = false;
     }
 });
 
+function showRestoreRecovery(recovery) {
+    restoreRecovery = recovery;
+    backupElement("title").textContent = "Restore recovery";
+    if (recovery.status === "unsupported") backupElement("export").hidden = true;
+    const messages = {
+        unsupported: readOnlyMessage,
+        conflict: recovery.canKeep
+            ? "The saved records differ from the interrupted change. Export a copy before choosing to keep the saved records."
+            : "Sumio could not verify the saved records. Close other Sumio tabs and retry recovery.",
+        pending: "The browser could not finish recovery. Free some browser storage and retry recovery."
+    };
+    backupMessage("notice", messages[recovery.status]);
+    backupElement("cancel").hidden = true;
+    restoreButton.hidden = true;
+    backupElement("original").hidden = !recovery.original;
+    backupElement("retry").hidden = false;
+    backupElement("keep").hidden = !recovery.canKeep;
+    backupDialog.showModal();
+}
+
+backupElement("retry").addEventListener("click", () => window.location.reload());
+backupElement("original").addEventListener("click", () => {
+    try {
+        downloadBackup(backupFromSnapshot(restoreRecovery.original), "sumio-original-backup.json");
+        backupMessage("status", "Original backup download started.");
+    } catch {
+        backupMessage("status", "The original records could not be read for export.");
+    }
+});
+backupElement("keep").addEventListener("click", async () => {
+    try {
+        await withFinancialWrite(() => keepFinancialSnapshot(localStorage, financialCheckpoint, restoreRecovery));
+        window.location.reload();
+    } catch {
+        backupMessage("error", "The recovery state could not be cleared. Reload to check it again.");
+    }
+});
 
 // reset app data
 function clearAllData() {
@@ -1746,17 +1925,13 @@ function clearAllData() {
     warningModal.classList.remove("hide");
     lenis.stop();
     const resetModal = document.querySelector(".reset-modal");
-    resetModal.addEventListener("click", (e) => {
+    const expected = loadedFinancialSnapshot;
+    resetModal.onclick = (e) => {
         if (e.target.classList.contains("btn-reset")) {
-            setTimeout(() => {
-                partitions.splice(0);
-                totalBalance = 0;
-                localStorage.setItem("partitions", JSON.stringify(partitions));
-                localStorage.setItem("totalBalance", totalBalance);
-                warningModal.classList.add("hide");
+            changeFinancialRecords(async commit => {
+                await commit({ partitions: "[]", totalBalance: "0", [BACKUP_FIELDS_KEY]: null });
                 window.location.reload();
-                lenis?.start();
-            }, 100)
+            }, expected);
         }
 
         if (e.target.classList.contains("btn-cancel")) {
@@ -1765,7 +1940,7 @@ function clearAllData() {
             }, 100)
             lenis?.start();
         }
-    })
+    };
 }
 
 document.getElementById("reset-btn").addEventListener("click", () => {

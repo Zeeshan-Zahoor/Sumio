@@ -97,6 +97,18 @@ Your privacy is a core principle of Sumio.
 
 > Your data stays with you — always.
 
+Saving changes and restoring backups require a secure context (HTTPS or
+localhost), Web Locks, IndexedDB, and the current Sumio service worker. If these
+are unavailable, Sumio opens in read-only mode. Current Chromium and Firefox
+browsers and Safari 15.4 or later support Web Locks. IndexedDB stores snapshot
+fingerprints for cross-tab checks. Financial records and the temporary recovery
+journal are stored in LocalStorage. The journal requires extra storage while a
+change is being saved.
+
+During an upgrade, close all Sumio tabs and installed windows so the updated
+service worker can take control. If another tab saves a change while yours is
+open, Sumio may reload your tab and ask you to retry against the latest records.
+
 ---
 
 ## 🧠 Learnings
