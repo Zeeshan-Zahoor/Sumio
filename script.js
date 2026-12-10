@@ -36,23 +36,42 @@ window.addEventListener("online", () => {
     showToast("Back online", "success");
 });
 
-//smooth scrolling lenis
+// Load smooth scrolling when available without blocking offline startup.
 const container = document.querySelector('.container')
 const content = container.querySelector('.partition-container')
-import Lenis from 'https://unpkg.com/@studio-freight/lenis?module';
-const lenis = new Lenis({
-    wrapper: container,
-    content: content,
-    smooth: true,
-    lerp: 0.08,
-})
+let smoothScroll;
+let scrollingPaused = false;
 
-function raf(time) {
-    lenis.raf(time)
-    requestAnimationFrame(raf)
-}
-requestAnimationFrame(raf)
+const lenis = {
+    start() {
+        scrollingPaused = false;
+        smoothScroll?.start();
+    },
+    stop() {
+        scrollingPaused = true;
+        smoothScroll?.stop();
+    }
+};
 
+import('https://unpkg.com/@studio-freight/lenis?module').then(({ default: Lenis }) => {
+    smoothScroll = new Lenis({
+        wrapper: container,
+        content: content,
+        smooth: true,
+        lerp: 0.08,
+    });
+
+    if (scrollingPaused) smoothScroll.stop();
+
+    function raf(time) {
+        smoothScroll.raf(time);
+        requestAnimationFrame(raf);
+    }
+
+    requestAnimationFrame(raf);
+}).catch(() => {
+    // Use native scrolling when the CDN is unavailable.
+});
 
 // App state
 let totalBalance = 0;
@@ -811,6 +830,37 @@ document.querySelector(".detail").addEventListener("click", (e) => {
 const deleteSVG = `<svg class="clear-detail-btn" width="22px" height="64px" viewBox="0 0 1024 1024" class="icon" version="1.1" xmlns="http://www.w3.org/2000/svg" fill="#000000"><g id="SVGRepo_bgCarrier" stroke-width="0"></g><g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round"></g><g id="SVGRepo_iconCarrier"><path d="M667.8 362.1H304V830c0 28.2 23 51 51.3 51h312.4c28.4 0 51.4-22.8 51.4-51V362.2h-51.3z" fill="#00000000"></path><path d="M750.3 295.2c0-8.9-7.6-16.1-17-16.1H289.9c-9.4 0-17 7.2-17 16.1v50.9c0 8.9 7.6 16.1 17 16.1h443.4c9.4 0 17-7.2 17-16.1v-50.9z" fill="#00000000"></path><path d="M733.3 258.3H626.6V196c0-11.5-9.3-20.8-20.8-20.8H419.1c-11.5 0-20.8 9.3-20.8 20.8v62.3H289.9c-20.8 0-37.7 16.5-37.7 36.8V346c0 18.1 13.5 33.1 31.1 36.2V830c0 39.6 32.3 71.8 72.1 71.8h312.4c39.8 0 72.1-32.2 72.1-71.8V382.2c17.7-3.1 31.1-18.1 31.1-36.2v-50.9c0.1-20.2-16.9-36.8-37.7-36.8z m-293.5-41.5h145.3v41.5H439.8v-41.5z m-146.2 83.1H729.5v41.5H293.6v-41.5z m404.8 530.2c0 16.7-13.7 30.3-30.6 30.3H355.4c-16.9 0-30.6-13.6-30.6-30.3V382.9h373.6v447.2z" fill="#00000000211F1E"></path><path d="M511.6 798.9c11.5 0 20.8-9.3 20.8-20.8V466.8c0-11.5-9.3-20.8-20.8-20.8s-20.8 9.3-20.8 20.8v311.4c0 11.4 9.3 20.7 20.8 20.7zM407.8 798.9c11.5 0 20.8-9.3 20.8-20.8V466.8c0-11.5-9.3-20.8-20.8-20.8s-20.8 9.3-20.8 20.8v311.4c0.1 11.4 9.4 20.7 20.8 20.7zM615.4 799.6c11.5 0 20.8-9.3 20.8-20.8V467.4c0-11.5-9.3-20.8-20.8-20.8s-20.8 9.3-20.8 20.8v311.4c0 11.5 9.3 20.8 20.8 20.8z" fill="#00000000211F1E"></path></g></svg>`
 
 
+function renderSpendTimestamp(createdAt) {
+    if (typeof createdAt !== "string") return "";
+
+    const date = new Date(createdAt);
+    if (Number.isNaN(date.getTime())) return "";
+
+    const day = date.toLocaleDateString("en-GB", {
+        day: "numeric", month: "short", year: "numeric"
+    });
+    const time = date.toLocaleTimeString("en-US", {
+        hour: "numeric", minute: "2-digit", hour12: true
+    });
+
+    return `<time class="spend-timestamp" datetime="${date.toISOString()}">${day} · ${time}</time>`;
+}
+
+function renderSpendEntry(listContainer, entry, index) {
+    listContainer.insertAdjacentHTML("beforeend", `
+        <div class="individual-detail" data-spent-index="${index}" tabindex="0">
+            <div class="spend-detail-span-box">
+                <span class="spend-detail-span">- ₹</span><span class="spend-detail-span amount-span" contenteditable="true">${entry.amount.toLocaleString('en-IN')}</span>
+                <span class="spend-detail-span remark-parentheses-open">(</span>
+                <span class="spend-detail-span remark-span" contenteditable="true"> ${entry.remark}</span>
+                <span class="spend-detail-span remark-parentheses-close">)</span>
+                ${renderSpendTimestamp(entry.createdAt)}
+            </div>
+            ${deleteSVG}
+        </div>
+        <div class="line"></div>`);
+}
+
 function addExpenseEntry() {
     if (
         activePartitionIndex === null ||
@@ -846,25 +896,13 @@ function addExpenseEntry() {
         const subDetail = partitions[activePartitionIndex]
             .expenses[activeExpenseIndex]
             .expenseDetails[activeSubDetailIndex];
-        subDetail.subDetailList.push(
-            {
-                amount: spendingAmount,
-                remark: remarks
-            }
-        )
-
-        listContainer.insertAdjacentHTML(
-            "beforeend", `<div class="individual-detail" data-spent-index="${(subDetail.subDetailList.length) - 1}" tabindex="0">
-                                <div class="spend-detail-span-box">
-                                    <span class="spend-detail-span">- ₹</span><span class="spend-detail-span amount-span" contenteditable="true">${spendingAmount.toLocaleString('en-IN')}</span> 
-                                    <span class="spend-detail-span remark-parentheses-open">(</span> 
-                                    <span class="spend-detail-span remark-span" contenteditable="true"> ${remarks}</span> 
-                                    <span class="spend-detail-span remark-parentheses-close">)</span>
-                                </div>
-                                ${deleteSVG}
-                            </div>
-                            <div class="line"></div>`
-        );
+        const entry = {
+            amount: spendingAmount,
+            remark: remarks,
+            createdAt: new Date().toISOString()
+        };
+        subDetail.subDetailList.push(entry);
+        renderSpendEntry(listContainer, entry, subDetail.subDetailList.length - 1);
 
         //update
         subDetail.subDetailTotal += spendingAmount;
@@ -1222,18 +1260,7 @@ const createSubExpense = (subDetailObject, subDetailIndex, container) => {
 
     subDetailObject.subDetailList.forEach((expenseEntry) => {
         if (!expenseEntry.iscreditAmount) {
-            listContainer.insertAdjacentHTML(
-                "beforeend", `<div class="individual-detail" data-spent-index="${idx++}" tabindex="0">
-                                    <div class="spend-detail-span-box">
-                                        <span class="spend-detail-span">- ₹</span><span class="spend-detail-span amount-span" contenteditable="true">${(expenseEntry.amount).toLocaleString('en-IN')} </span> 
-                                        <span class="spend-detail-span remark-parentheses-open">(</span> 
-                                        <span class="spend-detail-span remark-span" contenteditable="true"> ${expenseEntry.remark}</span>
-                                        <span class="spend-detail-span remark-parentheses-close">)</span>
-                                    </div>
-                                    ${deleteSVG}
-                                </div>
-                                <div class="line"></div>`
-            )
+            renderSpendEntry(listContainer, expenseEntry, idx++);
         } else {
             listContainer.insertAdjacentHTML(
                 "beforeend", `<div class="individual-credit-detail" data-spent-index = "${idx++}">

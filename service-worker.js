@@ -1,4 +1,4 @@
-const CACHE_NAME = "sumio-dev-v5.3.4";
+const CACHE_NAME = "sumio-dev-v5.3.6";
 
 /* ================= STATIC ASSETS ================= */
 const STATIC_ASSETS = [
@@ -8,6 +8,19 @@ const STATIC_ASSETS = [
 
   // CSS
   "./style.css",
+  "./edit_amount_window.css",
+  "./expense_model.css",
+  "./expense_details_box.css",
+  "./spend_credit_modals.css",
+  "./partition_modal.css",
+  "./add_subdetail_modal.css",
+  "./delete_confirmation.css",
+  "./delete_overlay.css",
+  "./slider.css",
+  "./app_reset_modal.css",
+  "./toast.css",
+  "./about.css",
+  "./add_from_partition_modal.css",
   "./details.css",
   "./partition_card.css",
   "./expense_container.css",
@@ -24,7 +37,7 @@ const STATIC_ASSETS = [
   // Assets
   "./icons/icon-192.png",
   "./icons/icon-512.png",
-  "./small_sigma.png"
+  "./small_sigma_3.png"
 ];
 
 /* ================= INSTALL ================= */
