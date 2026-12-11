@@ -1,4 +1,4 @@
-const CACHE_NAME = "sumio-dev-v5.5.0";
+const CACHE_NAME = "sumio-dev-v5.6.0";
 
 self.addEventListener("message", (event) => {
   if (event.data === "sumio:financial-lock-v1") {
@@ -39,6 +39,7 @@ const STATIC_ASSETS = [
   "./backup.css",
   "./overview.css",
   "./history.css",
+  "./analytics.css",
 
   // JS
   "./script.js",
@@ -46,6 +47,9 @@ const STATIC_ASSETS = [
   "./analytics.js",
   "./overview.js",
   "./history.js",
+  "./analytics-view.js",
+  "./spending-analytics.js",
+  "./charts.js",
   "./date-ranges.js",
   "./backup.js",
   "./financial-coordination.js",

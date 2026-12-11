@@ -12,6 +12,7 @@ import {
     renderFinancialOverview
 } from "./overview.js";
 import { createHistoryView, resolveHistoryPath } from "./history.js";
+import { createAnalyticsView } from "./analytics-view.js";
 import {
     BACKUP_FIELDS_KEY,
     BackupError,
@@ -38,6 +39,9 @@ console.log("Let's Write Some JavaScript");
 const editAmount_Win = document.getElementsByClassName("edit-amount-modal")[0];
 const overviewPage = document.querySelector(".overview-page");
 const historyPage = document.getElementById("history");
+const analyticsPage = document.getElementById("analytics");
+const views = { "#overview": overviewPage, "#history": historyPage, "#analytics": analyticsPage };
+const currentView = () => Object.values(views).find(view => !view.hidden) ?? overviewPage;
 const viewNav = document.querySelector(".view-nav");
 const enteredAmountInput = document.getElementById("entered-amount");
 const partitionContainer = document.getElementsByClassName("partition-container")[0]; // this is the wrapper that holds partition cards
@@ -73,8 +77,8 @@ window.addEventListener("online", () => {
 
 // Keep native scrolling available offline and pause it behind existing overlays.
 const dashboardScroll = {
-    start() { (historyPage.hidden ? overviewPage : historyPage).classList.remove("scroll-paused"); },
-    stop() { (historyPage.hidden ? overviewPage : historyPage).classList.add("scroll-paused"); }
+    start() { currentView().classList.remove("scroll-paused"); },
+    stop() { currentView().classList.add("scroll-paused"); }
 };
 
 // App state
@@ -174,7 +178,9 @@ async function changeFinancialRecords(change, expected = loadedFinancialSnapshot
                 if (!targetIsCurrent()) throw new Error("The active financial view changed.");
             };
             try {
-                return await change(commit);
+                const result = await change(commit);
+                if (!analyticsPage.hidden) analyticsView.refresh();
+                return result;
             } catch (error) {
                 // Stop queued handlers before releasing the lock if the draft
                 // or its rendered view needs to be discarded.
@@ -794,7 +800,7 @@ const openExpense = (expenseName, partitionIndex, expenseIndex, { focusEntry, re
     expenseReturnFocus = returnFocus;
     history.pushState({ modal: true }, "");
     document.querySelector("body > header").inert = true;
-    (historyPage.hidden ? overviewPage : historyPage).inert = true;
+    currentView().inert = true;
     const target = focusEntry
         ? expenseDetails_Model.querySelector(`[data-sub-index="${focusEntry[0]}"] [data-spent-index="${focusEntry[1]}"]`)
         : null;
@@ -837,11 +843,12 @@ function closeExpense() {
         document.querySelector("body > header").inert = false;
         overviewPage.inert = false;
         historyPage.inert = false;
+        analyticsPage.inert = false;
         renderAllPartitions();
         showCurrentView();
         if (expenseReturnFocus && !historyPage.hidden) {
             expenseReturnFocus();
-        } else if (historyPage.hidden) {
+        } else if (!overviewPage.hidden) {
             partitionContainer.querySelector(
                 `[data-partition-index="${activePartitionIndex}"] [data-expense-index="${activeExpenseIndex}"] .expense-details`
             )?.focus({ preventScroll: true });
@@ -855,16 +862,68 @@ const historyView = createHistoryView(historyPage, {
     openEntry: openHistoryEntry
 });
 
+const analyticsView = createAnalyticsView(analyticsPage, {
+    getRecords: () => ({ partitions, snapshot: loadedFinancialSnapshot }),
+    openHistory: openAnalyticsHistory,
+    withCurrentScope: withCurrentAnalyticsScope
+});
+
+let analyticsReturn;
+let activeView;
+
 function showCurrentView(focusHeading = false) {
-    const inHistory = window.location.hash === "#history";
-    overviewPage.hidden = inHistory;
-    historyPage.hidden = !inHistory;
+    const hash = Object.hasOwn(views, window.location.hash) ? window.location.hash : "#overview";
+    const view = views[hash];
+    for (const page of Object.values(views)) page.hidden = page !== view;
     for (const link of viewNav.querySelectorAll("a")) {
-        if (link.hash === (inHistory ? "#history" : "#overview")) link.setAttribute("aria-current", "page");
+        if (link.hash === hash) link.setAttribute("aria-current", "page");
         else link.removeAttribute("aria-current");
     }
-    if (inHistory && loadedFinancialSnapshot) historyView.refresh();
-    if (focusHeading) (inHistory ? historyPage : overviewPage).querySelector("h1").focus({ preventScroll: true });
+    if (loadedFinancialSnapshot) {
+        if (view === historyPage) historyView.refresh();
+        if (view === analyticsPage) analyticsView.refresh();
+    }
+    if (focusHeading) {
+        if (view === analyticsPage && activeView === historyPage && analyticsReturn) {
+            const { scroll, focus } = analyticsReturn;
+            analyticsReturn = undefined;
+            (focus?.isConnected ? focus : view.querySelector("h1")).focus({ preventScroll: true });
+            view.scrollTop = scroll;
+        } else view.querySelector("h1").focus({ preventScroll: true });
+    }
+    activeView = view;
+}
+
+async function withCurrentAnalyticsScope(filters, snapshot, action) {
+    try {
+        const verify = async () => {
+            if (canWriteFinancialRecords()) await requireFinancialCheckpoint(financialCheckpoint, snapshot);
+            if (analyticsPage.hidden) return;
+            requireCurrentFinancialSnapshot(localStorage, snapshot);
+            if (loadedFinancialSnapshot !== snapshot) throw new BackupError("The selected records changed.", "conflict");
+            if (["partition", "expense", "subDetail", "transactionKey"].some(level =>
+                filters[level] && !resolveHistoryPath(partitions, filters[level]))) {
+                throw new BackupError("The selected category changed.", "conflict");
+            }
+            action();
+        };
+        if (navigator.locks) await withFinancialLock(navigator.locks, verify);
+        else await verify();
+    } catch {
+        reloadFinancialRecords("Saved records changed. Sumio refreshed Analytics. Choose the scope again.");
+    }
+}
+
+function openAnalyticsHistory(filters, snapshot) {
+    const focus = document.activeElement;
+    const scroll = analyticsPage.scrollTop;
+    return withCurrentAnalyticsScope(filters, snapshot, () => {
+        analyticsReturn = { focus, scroll };
+        historyView.applyFilters(filters, snapshot);
+        history.pushState(null, "", "#history");
+        showCurrentView(true);
+        historyPage.scrollTop = 0;
+    });
 }
 
 async function openHistoryEntry(transaction, snapshot) {
