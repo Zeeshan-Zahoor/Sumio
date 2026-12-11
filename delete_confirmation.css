@@ -23,7 +23,7 @@
 .confirm-modal {
     width: 320px;
     max-width: 360px;
-    background: var(--text-primary-inverted);
+    background: var(--bg-modal);
     border: 1px solid var(--border-soft);
     border-radius: 16px;
     padding: 24px;
@@ -78,7 +78,7 @@
 .btn-delete {
     flex: 1;
     background: var(--accent-danger);
-    color: #fff;
+    color: var(--text-on-accent);
 }
 
 .confirm-actions button:active {

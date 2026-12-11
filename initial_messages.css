@@ -13,7 +13,7 @@
     width: 80%;
     font-size: larger;
     text-align: center;
-    color: rgba(168, 168, 173, 0.17);
+    color: var(--text-secondary);
 }
 
 .expense-message {
@@ -22,7 +22,7 @@
     padding: 1rem;
     font-size: larger;
     text-align: center;
-    color: var(--text-muted-I);
+    color: var(--text-secondary);
 }
 
 .hide {

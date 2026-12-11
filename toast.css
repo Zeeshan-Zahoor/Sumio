@@ -23,7 +23,7 @@
 
 #toast-text {
     margin: 0.5rem;
-    color: white;
+    color: inherit;
 }
 
 .toast.show {
@@ -32,15 +32,18 @@
 }
 
 .toast.success {
-    background: #2e7d32;
+    background: var(--positive-surface);
+    color: var(--positive-ink);
 }
 
 .toast.error {
-    background: #c62828;
+    background: var(--danger-surface);
+    color: var(--danger-ink);
 }
 
 .toast.info {
-    background: #1048c1;
+    color: var(--accent-ink);
+    background: var(--accent-muted);
 }
 
 .hide {

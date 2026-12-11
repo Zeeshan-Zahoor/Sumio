@@ -1,103 +1,51 @@
 :root[data-theme="ivory"] {
-  /* Backgrounds */
-  --bg-main: #fbefd5;                 /* app background */
-  --bg-surface: #fbefd5;              /* sections */
-  --bg-card: #fff1d9;                 /* cards */
-  --bg-elevated: #fffae0cc;           /* elevated surfaces */
-  --bg-elevated-inverted: #fff4dd;
-  --bg-elevated-section: #ffecc2;
-  --bg-surface-section: #fff0bfed;
-  --bg-modal: #fbf9f5;
+  color-scheme: light;
 
-  /* #ffecc2, #fff0bfed  */
+  --bg-main: #F7F4ED;
+  --bg-card: #FFFDF8;
+  --bg-raised: #F1ECE3;
 
-  --bg-menu-btns: #ffefd1;
-  --bg-modal-btns-save: #bb8d2d;       /* gold */
-  --bg-modal-btns-cancel: #e0dbd37b;
+  --text-primary: #30291E;
+  --text-secondary: #6C6256;
+  --text-on-accent: #FFFDF8;
 
-  --bg-sub-detail: #efe8dc;
+  --accent-primary: #8F6B35;
+  --primary-hover: #825F2C;
+  --primary-active: #765322;
+  --accent-muted: #EFE5D2;
+  --accent-ink: #755624;
+  --border-soft: #E4DED2;
+  --border-input: #8D8372;
+  --accent-positive: #42765D;
+  --accent-danger: #A65349;
+  --positive-surface: #DFEBE4;
+  --danger-surface: #F2DEDA;
+  --positive-ink: #39684F;
+  --danger-ink: #984A40;
+  --shadow-soft: 0 12px 30px rgb(48 41 30 / 8%);
+  --shadow-soft-I: 0 2px 6px rgb(48 41 30 / 18%);
 
-  /* Text */
-  --text-primary: #504e4e;
-  --text-primary-inverted: #fcf5d9;
+  --fund-0: var(--accent-primary);
+  --fund-1: #74816A;
+  --fund-2: #A58C79;
+  --fund-3: #70788F;
+  --fund-4: #977F61;
+  --fund-free: #827E75;
 
-  --text-secondary: #5b5b5b;
-  --text-muted: #7a7a7a;
-  --text-muted-I: #00000029;
-
-  /* Accent Colors */
-  --accent-primary: #d6b36a;           /* soft gold */
-  --accent-secondary: #3a3a3a;
-  --accent-danger: #d65a5a;
-
-  /* Icons / Fills */
-  --folder-fill: #c9a457;
-  --folder-fill-dark: #67501fc2;
-  --folder-fill-I: #9e751f;
-  /* Borders & Shadows */
-  --border-soft: rgba(65, 65, 65, 0.167);
-  --border-input: rgba(0, 0, 0, 0.18);
-
-  --shadow-soft: 0 12px 30px rgba(0, 0, 0, 0.08);
-  --shadow-soft-I: 0 2px 6px rgba(0, 0, 0, 0.18);
-
-  --outline-I: rgba(0, 0, 0, 0.25);
-
-  --individual-detail-focus: var(--text-muted-I);
-
-  /* Radius*/
   --radius-lg: 18px;
   --radius-md: 14px;
   --radius-sm: 8px;
-
-  /* Links*/
-  --link-color: #8a6f3e;
-
-  --slider-hover: #d1be3e
 }
-#icon {
-  filter: invert(25%);
-}
+
 .partition-card {
-      box-shadow: 0px 0px 9px 0px #0000001a;
-      border: 1px solid var(--border-soft);  
-}
-.partition-details {
-    background: #fff6e0;
-    box-shadow: 0px 9px 12px #00000021;
-}
-.expense-card {
-  box-shadow: 0 1px 10px rgb(0 0 0 / 22%);
+  box-shadow: 0 0 9px rgb(48 41 30 / 10%);
   border: 1px solid var(--border-soft);
 }
-.add-expense-btn {
-  fill: var(--folder-fill-I);
+.partition-details {
+  background: var(--bg-card);
+  box-shadow: 0 9px 12px rgb(48 41 30 / 13%);
 }
-.partition-container .partition-card .partition-card-btns .delete-btn {
-  fill: var(--folder-fill-dark);
-}
-.allocations {
-  background: #4d3c00;
-}
-#modal-expense-name {
-  color: var(--text-primary-inverted);
-}
-.progress-text, .label {
-  color: var(--text-primary-inverted);
-}
-#close-modal-btn {
-  background: #997e25ed;
-  color: var(--text-primary-inverted);
-}
-.sub-details {
-  background-color: #ffeabbd6;
-}
-.clear-detail-btn {
-  filter: invert(1);
-}
-.progress-ring__background {
-    stroke: var(--folder-fill-dark);
-}
-.btn-reset {
-  color: var(--text-primary-inverted);
+.expense-card {
+  box-shadow: 0 1px 10px rgb(48 41 30 / 22%);
+  border: 1px solid var(--border-soft);
 }

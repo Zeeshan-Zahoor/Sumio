@@ -9,7 +9,7 @@
 }
 
 .about-card {
-  background: var(--text-primary-inverted);
+  background: var(--bg-modal);
   color: var(--text-primary);
   border: 1px solid var(--border-soft);
   width: 90%;
@@ -37,7 +37,7 @@
 
 .app-tagline {
   text-align: center;
-  opacity: 0.7;
+  color: var(--text-secondary);
   font-size: 14px;
   margin-bottom: 20px;
 }
@@ -48,14 +48,12 @@
 
 .about-section h3 {
   font-size: 14px;
-  opacity: 0.8;
   margin-bottom: 6px;
 }
 
 .about-section p {
   font-size: 13px;
   line-height: 1.5;
-  opacity: 0.9;
 }
 
 .about-section.links a {
@@ -67,7 +65,7 @@
 .about-footer {
   text-align: center;
   font-size: 12px;
-  opacity: 0.5;
+  color: var(--text-secondary);
   margin-top: 16px;
 }
 

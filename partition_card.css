@@ -34,7 +34,7 @@
     transform: rotateY(180deg);
     cursor: pointer;
     border-radius: 25px;
-    fill: var(--text-muted-I);
+    fill: var(--danger-ink);
 }
 
 .partition-container .partition-card .partition-card-btns .delete-btn:active {

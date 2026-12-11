@@ -10,12 +10,13 @@
 
 .progress-ring__background {
   fill: none;
-  stroke: var(--bg-elevated);
+  stroke: var(--accent-muted);
   stroke-width: 7;
 }
 
 .progress-ring__circle {
   fill: none;
+  stroke: var(--accent-primary);
   stroke-width: 7;
   stroke-linecap: round;
 

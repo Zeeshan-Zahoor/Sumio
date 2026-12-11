@@ -66,6 +66,39 @@ Sumio is built entirely with **core web technologies**, without relying on any f
 > No libraries.  
 > Everything built from scratch.
 
+## Obsidian & Champagne themes
+
+The Dark and Ivory palettes live in [theme-dark.css](theme-dark.css) and
+[theme-ivory.css](theme-ivory.css). Use the shared CSS tokens in new components.
+
+| Token | Role | Dark | Ivory |
+| --- | --- | --- | --- |
+| `--bg-main` | App background | `#141413` | `#F7F4ED` |
+| `--bg-card` | Cards and dialogs | `#20201E` | `#FFFDF8` |
+| `--bg-raised` | Raised surfaces | `#292823` | `#F1ECE3` |
+| `--text-primary` | Primary text | `#F5F0E7` | `#30291E` |
+| `--text-secondary` | Supporting text | `#A8A397` | `#6C6256` |
+| `--text-on-accent` | Text on solid action fills | `#141413` | `#FFFDF8` |
+| `--accent-primary` | Champagne | `#D5B77D` | `#8F6B35` |
+| `--accent-muted` | Selected and highlighted surfaces | `#3B3428` | `#EFE5D2` |
+| `--accent-ink` | Text on muted accent surfaces | `#D5B77D` | `#755624` |
+| `--border-soft` | Decorative dividers | `#37342E` | `#E4DED2` |
+| `--border-input` | Control boundaries | `#827B6B` | `#8D8372` |
+| `--accent-positive` | Credits and success | `#8CB5A0` | `#42765D` |
+| `--accent-danger` | Spending, warnings and destructive actions | `#D58E85` | `#A65349` |
+| `--positive-surface` / `--positive-ink` | Credit rows and success notices | `#26352E` / `#8CB5A0` | `#DFEBE4` / `#39684F` |
+| `--danger-surface` / `--danger-ink` | Error and destructive tints | `#392B28` / `#D58E85` | `#F2DEDA` / `#984A40` |
+
+Use neutral text for balances and allocations. Reserve champagne for primary
+actions, focus, selection, and progress. Keep text labels for financial activity
+and status. Check at least 4.5:1 for normal text and 3:1 for meaningful graphics
+and control boundaries against their adjacent surfaces in both themes.
+
+The distribution chart pairs `--fund-0` through `--fund-4` with its legend in
+champagne, sage, taupe, slate, and sandstone. `--fund-free` marks un-sectioned
+funds. Legend names and amounts carry the meaning, and pointer or keyboard focus
+isolates the corresponding arc when colours repeat.
+
 ---
 
 ## 📦 Installation

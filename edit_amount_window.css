@@ -55,7 +55,7 @@
     font-weight: 600;
 }
 .cancel-btn:active {
-    background-color: rgba(176, 176, 176, 0.415);
+    background-color: var(--accent-muted);
 }
 
 .enter-btn:active, .cancel-btn:active {
@@ -77,7 +77,7 @@
 }
 
 .modal-content {
-    background: #ffffff;
+    background: var(--bg-modal);
     padding: 20px;
     border-radius: 12px;
     width: 80%;
@@ -91,7 +91,7 @@
     margin-bottom: 15px;
     margin-top: 10px;
     border-radius: 8px;
-    border: 1px solid #ccc;
+    border: 1px solid var(--border-input);
 }
 
 .modal-content button {
