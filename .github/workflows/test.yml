@@ -29,6 +29,8 @@ jobs:
           node --check finance.js
           node --check analytics.js
           node --check overview.js
+          node --check history.js
+          node --check date-ranges.js
           node --check backup.js
           node --check financial-coordination.js
           node --check service-worker.js

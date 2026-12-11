@@ -11,6 +11,7 @@ import {
     getPartitionOverview,
     renderFinancialOverview
 } from "./overview.js";
+import { createHistoryView, resolveHistoryPath } from "./history.js";
 import {
     BACKUP_FIELDS_KEY,
     BackupError,
@@ -36,6 +37,8 @@ console.log("Let's Write Some JavaScript");
 // DOM Elements that are global/static
 const editAmount_Win = document.getElementsByClassName("edit-amount-modal")[0];
 const overviewPage = document.querySelector(".overview-page");
+const historyPage = document.getElementById("history");
+const viewNav = document.querySelector(".view-nav");
 const enteredAmountInput = document.getElementById("entered-amount");
 const partitionContainer = document.getElementsByClassName("partition-container")[0]; // this is the wrapper that holds partition cards
 const addPartitionBtn = document.getElementById("add-partition-btn");
@@ -70,8 +73,8 @@ window.addEventListener("online", () => {
 
 // Keep native scrolling available offline and pause it behind existing overlays.
 const dashboardScroll = {
-    start() { overviewPage.classList.remove("scroll-paused"); },
-    stop() { overviewPage.classList.add("scroll-paused"); }
+    start() { (historyPage.hidden ? overviewPage : historyPage).classList.remove("scroll-paused"); },
+    stop() { (historyPage.hidden ? overviewPage : historyPage).classList.add("scroll-paused"); }
 };
 
 // App state
@@ -311,6 +314,7 @@ window.onload = async () => {
 
 
     renderAllPartitions();
+    showCurrentView();
     expenseTitle.contentEditable = String(Boolean(canWriteFinancialRecords()));
 
     let confirmed = false;
@@ -755,7 +759,10 @@ watchInlineEdits(expenseTitle, "#modal-expense-name", async () => {
     if (await updateExpenseTitle()) showToast("Edited expense name", "info");
 });
 
-const openExpense = (expenseName, partitionIndex, expenseIndex) => {
+let expenseReturnFocus;
+let expenseClosing = false;
+
+const openExpense = (expenseName, partitionIndex, expenseIndex, { focusEntry, returnFocus } = {}) => {
     console.log(`Card clicked: ${expenseName} in partition ${partitionIndex} expenseIndex ${expenseIndex}`);
     const { allocatedAmount, remainingAmount } = getExpenseFinancialSummary(partitions[partitionIndex].expenses[expenseIndex]);
 
@@ -784,8 +791,21 @@ const openExpense = (expenseName, partitionIndex, expenseIndex) => {
 
     loadProgressionBars()
 
-    history.pushState({ modal: true }, "")
-
+    expenseReturnFocus = returnFocus;
+    history.pushState({ modal: true }, "");
+    document.querySelector("body > header").inert = true;
+    (historyPage.hidden ? overviewPage : historyPage).inert = true;
+    const target = focusEntry
+        ? expenseDetails_Model.querySelector(`[data-sub-index="${focusEntry[0]}"] [data-spent-index="${focusEntry[1]}"]`)
+        : null;
+    if (target) {
+        target.classList.add("history-entry-target");
+        if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: "nearest" });
+    } else {
+        closeModalBtn.focus({ preventScroll: true });
+    }
 };
 
 const updateExpenseTitle = () => changeFinancialRecords(async commit => {
@@ -806,34 +826,100 @@ const updateExpenseTitle = () => changeFinancialRecords(async commit => {
 });
 
 function closeExpense() {
-    if (expenseDetails_Model) {
-        setTimeout(() => {
-            expenseDetails_Model.style.transition = "transform 0.8s ease";
-            expenseDetails_Model.style.transform = "translate(50%, -50%)";
-            expenseDetails_Model.offsetHeight;
-            expenseDetails_Model.style.transform = "translate(350%, -50%)";
-            renderAllPartitions()
-            dashboardScroll.start()
-            setTimeout(() => {
-                expenseDetails_Model.classList.add("hide");
-                partitionContainer.querySelector(
-                    `[data-partition-index="${activePartitionIndex}"] [data-expense-index="${activeExpenseIndex}"] .expense-details`
-                )?.focus({ preventScroll: true });
-            }, 500)
-        }, 100)
+    if (expenseClosing) return;
+    expenseClosing = true;
+    expenseDetails_Model.style.transition = "transform 0.2s ease";
+    expenseDetails_Model.style.transform = "translate(350%, -50%)";
+    setTimeout(() => {
+        expenseDetails_Model.classList.add("hide");
+        expenseClosing = false;
+        dashboardScroll.start();
+        document.querySelector("body > header").inert = false;
+        overviewPage.inert = false;
+        historyPage.inert = false;
+        renderAllPartitions();
+        showCurrentView();
+        if (expenseReturnFocus && !historyPage.hidden) {
+            expenseReturnFocus();
+        } else if (historyPage.hidden) {
+            partitionContainer.querySelector(
+                `[data-partition-index="${activePartitionIndex}"] [data-expense-index="${activeExpenseIndex}"] .expense-details`
+            )?.focus({ preventScroll: true });
+        }
+        expenseReturnFocus = undefined;
+    }, 220);
+}
+
+const historyView = createHistoryView(historyPage, {
+    getRecords: () => ({ partitions, snapshot: loadedFinancialSnapshot }),
+    openEntry: openHistoryEntry
+});
+
+function showCurrentView(focusHeading = false) {
+    const inHistory = window.location.hash === "#history";
+    overviewPage.hidden = inHistory;
+    historyPage.hidden = !inHistory;
+    for (const link of viewNav.querySelectorAll("a")) {
+        if (link.hash === (inHistory ? "#history" : "#overview")) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+    }
+    if (inHistory && loadedFinancialSnapshot) historyView.refresh();
+    if (focusHeading) (inHistory ? historyPage : overviewPage).querySelector("h1").focus({ preventScroll: true });
+}
+
+async function openHistoryEntry(transaction, snapshot) {
+    if (!snapshot || historyPage.hidden || !expenseDetails_Model.classList.contains("hide")) return;
+    const key = transaction.key;
+    const entry = resolveHistoryPath(partitions, key);
+    const [partitionIndex, expenseIndex, subIndex, entryIndex] = key.split("/").map(Number);
+    let checked = false;
+    try {
+        const verifyAndOpen = async () => {
+            if (canWriteFinancialRecords()) await requireFinancialCheckpoint(financialCheckpoint, snapshot);
+            if (historyPage.hidden || !expenseDetails_Model.classList.contains("hide")) return;
+            requireCurrentFinancialSnapshot(localStorage, snapshot);
+            if (loadedFinancialSnapshot !== snapshot || !entry || resolveHistoryPath(partitions, key) !== entry) {
+                throw new BackupError("The selected record changed.", "conflict");
+            }
+            checked = true;
+            const expense = partitions[partitionIndex].expenses[expenseIndex];
+            openExpense(expense.expenseName, partitionIndex, expenseIndex, {
+                focusEntry: [subIndex, entryIndex],
+                returnFocus: () => historyView.restoreFocus(resolveHistoryPath(partitions, key) === entry ? key : null)
+            });
+        };
+        if (navigator.locks) await withFinancialLock(navigator.locks, verifyAndOpen);
+        else await verifyAndOpen();
+    } catch {
+        if (checked) {
+            reloadFinancialRecords("Sumio reloaded because it could not display the selected record.");
+        } else {
+            reloadFinancialRecords("Saved records changed. Sumio refreshed History. Choose the transaction again.");
+        }
     }
 }
 
+viewNav.addEventListener("click", event => {
+    const link = event.target.closest("a");
+    if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    if (link.getAttribute("aria-current") === "page") return;
+    history.pushState(null, "", link.hash);
+    showCurrentView(true);
+});
 
-
-
-//close on mobiles back navigation
-window.addEventListener("popstate", (event) => {
-    event.preventDefault()
-    if (!event.state && !expenseDetails_Model.classList.contains("hide")) {
-        closeExpense()
+window.addEventListener("popstate", event => {
+    if (!expenseDetails_Model.classList.contains("hide")) {
+        if (!event.state?.modal) closeExpense();
+        return;
     }
-})
+    // A forward visit to an expense's history entry can outlive its source.
+    if (event.state?.modal) history.replaceState(null, "");
+    showCurrentView(true);
+});
+
+if (history.state?.modal) history.replaceState(null, "");
+showCurrentView();
 
 // close expense-details modal if it exists
 const closeModalBtn = document.getElementById("close-modal-btn");
@@ -1062,12 +1148,14 @@ const addCreditAmount = () => changeFinancialRecords(async commit => {
     const subDetail = partitions[activePartitionIndex]
         .expenses[activeExpenseIndex]
         .expenseDetails[activeSubDetailIndex];
-    const creditRemark = `Credited on ${(new Date).toDateString()}`;
+    const now = new Date();
+    const creditRemark = `Credited on ${now.toDateString()}`;
     subDetail.subDetailList.push(
         {
             amount: creditedAmount,
             remark: creditRemark,
-            iscreditAmount: true
+            iscreditAmount: true,
+            createdAt: now.toISOString()
         }
     )
 
@@ -1080,7 +1168,7 @@ const addCreditAmount = () => changeFinancialRecords(async commit => {
 
     listContainer.insertAdjacentHTML(
         "beforeend", `<div class="individual-credit-detail" data-spent-index = "${(subDetail.subDetailList.length) - 1}">
-                        <span class="credit-detail-span"> ₹${creditedAmount.toLocaleString('en-IN')} <br> Credited on ${(new Date).toDateString()}</span>
+                        <span class="credit-detail-span"> ₹${creditedAmount.toLocaleString('en-IN')} <br> ${escapeHTML(creditRemark)}</span>
                         <div class="clear-credit-detail-btn">
                             <svg xmlns="http://www.w3.org/2000/svg"  height="20px" viewBox="0 -960 960 960" width="20px" fill="currentColor"><path d="m336-280-56-56 144-144-144-143 56-56 144 144 143-144 56 56-144 143 144 144-56 56-143-144-144 144Z"/></svg>
                         </div>
@@ -1616,7 +1704,7 @@ window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     deferredPrompt = e;
 
-    document.getElementById("install-btn").style.display = "block";
+    document.getElementById("install-btn").classList.remove("hide");
 });
 
 document.getElementById("install-btn").addEventListener("click", async () => {
@@ -1625,6 +1713,7 @@ document.getElementById("install-btn").addEventListener("click", async () => {
     deferredPrompt.prompt();
     await deferredPrompt.userChoice;
     deferredPrompt = null;
+    document.getElementById("install-btn").classList.add("hide");
 });
 
 
