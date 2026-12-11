@@ -64,14 +64,14 @@ export function projectTransactions(partitions) {
 
 // Accumulate in decimal units, then convert the total back to a Number.
 // Inputs can have more than two decimal places, so fixed paise would lose data.
-function createAmountTotal() {
+function createAmountTotal(allowNegative = false) {
     let units = 0n;
     let scale = 0;
     const powerOfTen = (places) => 10n ** BigInt(places);
 
     return {
         add(amount) {
-            if (!Number.isFinite(amount) || amount < 0) {
+            if (!Number.isFinite(amount) || (!allowNegative && amount < 0)) {
                 throw new RangeError("Expected a finite, nonnegative transaction amount");
             }
             const [decimal, exponent = "0"] = String(amount).split("e");
@@ -84,11 +84,18 @@ function createAmountTotal() {
             units += BigInt(whole + fraction) * powerOfTen(scale - amountScale);
         },
         value() {
-            const total = Number(`${units}e-${scale}`);
+            const total = Number(`${units}e${-scale}`);
             if (!Number.isFinite(total)) throw new RangeError("Transaction total exceeds the supported number range");
             return total;
         }
     };
+}
+
+export function subtractRecordedAmounts(current, previous) {
+    const amount = createAmountTotal(true);
+    amount.add(current);
+    amount.add(-previous);
+    return amount.value();
 }
 
 // Summarizes surviving rows only. Wallet changes, allocations and stored

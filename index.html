@@ -58,6 +58,7 @@
     <link rel="stylesheet" href="backup.css">
     <link rel="stylesheet" href="overview.css">
     <link rel="stylesheet" href="history.css">
+    <link rel="stylesheet" href="analytics.css">
 
 </head>
 
@@ -70,6 +71,7 @@
         <nav class="view-nav" aria-label="Main navigation">
             <a href="#overview" aria-current="page">Overview</a>
             <a href="#history">History</a>
+            <a href="#analytics">Analytics</a>
         </nav>
         <div class="navbar">
             <button id="install-btn" class="hide">Install App</button>
@@ -222,6 +224,103 @@
             </section>
         </div>
     </main>
+    <main id="analytics" class="container analytics-page" aria-labelledby="analytics-title" hidden>
+        <div class="analytics-heading">
+            <div>
+                <h1 id="analytics-title" tabindex="-1">Spending analytics</h1>
+                <p>Explore spends and credits still saved in Sumio.</p>
+            </div>
+            <button type="button" id="analytics-history" class="analytics-control">View in History <span aria-hidden="true">↗</span></button>
+        </div>
+        <form id="analytics-filters" class="analytics-card analytics-filters" aria-label="Analytics filters">
+            <div class="analytics-period">
+                <label>Period
+                    <select name="period">
+                        <option value="today">Today</option>
+                        <option value="week">This week</option>
+                        <option value="month" selected>This month</option>
+                        <option value="previous-month">Previous month</option>
+                        <option value="year">This year</option>
+                        <option value="all">All recorded entries</option>
+                        <option value="custom">Custom range</option>
+                    </select>
+                </label>
+                <div id="analytics-browse" class="analytics-pager">
+                    <button type="button" id="analytics-earlier" class="analytics-control" aria-label="Previous period">‹</button>
+                    <button type="button" id="analytics-later" class="analytics-control" aria-label="Next period">›</button>
+                </div>
+            </div>
+            <div id="analytics-custom" class="analytics-custom" hidden>
+                <label>From <input type="date" name="from"></label>
+                <label>Through <input type="date" name="through"></label>
+            </div>
+            <details id="analytics-categories">
+                <summary>Categories</summary>
+                <div class="analytics-categories">
+                    <label>Partition <select name="partition"></select></label>
+                    <label>Expense <select name="expense"></select></label>
+                    <label>Sub-detail <select name="subDetail"></select></label>
+                </div>
+            </details>
+            <p id="analytics-scope" role="status"></p>
+        </form>
+        <p id="analytics-notice" class="analytics-notice" role="status" hidden></p>
+        <div id="analytics-report" hidden>
+            <dl id="analytics-summary" class="analytics-summary" aria-label="Recorded activity"></dl>
+            <p id="analytics-undated" class="analytics-notice" hidden></p>
+            <div class="analytics-analysis">
+                <section class="analytics-card analytics-trend" aria-labelledby="analytics-trend-title">
+                    <div class="analytics-section-head">
+                        <div><h2 id="analytics-trend-title">Spending trend</h2><p id="analytics-trend-caption"></p></div>
+                        <div class="analytics-chart-controls">
+                            <label><span class="analytics-sr">Chart type</span>
+                                <select id="analytics-mode"><option value="bar">Bar chart</option><option value="line">Line chart</option></select>
+                            </label>
+                            <label><span class="analytics-sr">Chart aggregation</span>
+                                <select id="analytics-aggregation"><option value="auto">Auto interval</option><option value="day">Daily</option><option value="week">Weekly</option><option value="month">Monthly</option></select>
+                            </label>
+                        </div>
+                    </div>
+                    <p id="analytics-trend-empty" class="analytics-empty" hidden>No dated spends in this scope. Dated spends will appear here.</p>
+                    <div id="analytics-plot" class="analytics-chart" role="group" aria-label="Spending by interval. Use arrow keys to select a point."></div>
+                    <div id="analytics-selection" class="analytics-selection" hidden>
+                        <div id="analytics-point-value" aria-live="polite"><strong></strong><span></span></div>
+                        <div class="analytics-pager">
+                            <button id="analytics-point-prev" type="button" class="analytics-control" aria-label="Previous chart point">‹</button>
+                            <button id="analytics-point-next" type="button" class="analytics-control" aria-label="Next chart point">›</button>
+                        </div>
+                        <button id="analytics-point-history" type="button" class="analytics-control">Point in History <span aria-hidden="true">↗</span></button>
+                    </div>
+                    <dl id="analytics-trend-stats" class="analytics-trend-stats" hidden></dl>
+                    <p class="analytics-coverage">Days without a saved spend may have unrecorded activity.</p>
+                </section>
+                <section class="analytics-card analytics-breakdown" aria-labelledby="analytics-breakdown-title">
+                    <div class="analytics-section-head">
+                        <div><h2 id="analytics-breakdown-title">Spending breakdown</h2><p>Share of recorded spending</p></div>
+                        <label><span class="analytics-sr">Group spending by</span>
+                            <select id="analytics-level"><option value="partition">By partition</option><option value="expense">By expense</option><option value="subDetail">By sub-detail</option></select>
+                        </label>
+                    </div>
+                    <p id="analytics-breakdown-empty" class="analytics-empty" hidden>No recorded spends match these filters.</p>
+                    <div id="analytics-distribution" class="analytics-distribution" hidden>
+                        <div class="analytics-ring" aria-hidden="true"><div id="analytics-ring"></div><div><span>Total</span><strong id="analytics-ring-total"></strong></div></div>
+                        <ol id="analytics-ranking" class="analytics-ranking"></ol>
+                    </div>
+                    <button id="analytics-more" type="button" class="analytics-control" hidden>Show more categories</button>
+                    <div id="analytics-category-actions" class="analytics-category-actions" hidden>
+                        <button id="analytics-category-scope" type="button" class="analytics-control">Filter to category</button>
+                        <button id="analytics-category-history" type="button" class="analytics-control">Category in History <span aria-hidden="true">↗</span></button>
+                    </div>
+                </section>
+                <section class="analytics-card analytics-comparison" aria-labelledby="analytics-comparison-title">
+                    <div class="analytics-section-head"><div><h2 id="analytics-comparison-title">Period comparison</h2><p id="analytics-comparison-caption"></p></div></div>
+                    <dl id="analytics-comparison-values" class="analytics-comparison-values" hidden></dl>
+                    <p id="analytics-comparison-note" class="analytics-coverage"></p>
+                </section>
+            </div>
+        </div>
+    </main>
+
 
     <div class="edit-amount-modal hide">
         <div class="edit-amount-window">

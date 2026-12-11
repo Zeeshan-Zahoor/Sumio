@@ -1,7 +1,7 @@
 import { projectTransactions, summarizeTransactions } from "./analytics.js";
 import { getDateRange, isInDateRange, startOfLocalDay } from "./date-ranges.js";
 
-const categoryLevels = ["partition", "expense", "subDetail"];
+export const categoryLevels = Object.freeze(["partition", "expense", "subDetail"]);
 const categoryFallback = {
     partition: "Unnamed partition", expense: "Unnamed expense", subDetail: "Unnamed sub-detail"
 };
@@ -15,7 +15,7 @@ const preciseMoneyFormat = new Intl.NumberFormat("en-IN", {
     style: "currency", currency: "INR", notation: "scientific", maximumSignificantDigits: 17
 });
 const averageMoneyFormat = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
-function formatAmount(amount) {
+export function formatAmount(amount) {
     if (!Number.isFinite(amount)) return "Unavailable";
     const [decimal, exponent = "0"] = String(amount).split("e");
     const places = (decimal.split(".")[1]?.length ?? 0) - Number(exponent);
@@ -33,16 +33,16 @@ export function createHistoryIndex(transactions) {
     })));
 }
 
-// Stable ties use projection order. Undated entries are last in either date sort.
-export function selectHistory(index, filters = {}, now = new Date()) {
-    const { search = "", type = "all", period = "all", from, through, sort = "newest" } = filters;
+export function filterHistoryRows(index, filters = {}, now = new Date(), dateRange) {
+    const { search = "", type = "all", period = "all", from, through, transactionKey } = filters;
     const words = searchText(search).trim().split(/\s+/).filter(Boolean);
-    const isDatedPeriod = period !== "all" && period !== "undated";
-    const range = isDatedPeriod ? getDateRange(period, { now, from, through }) : null;
+    const isDatedPeriod = dateRange !== undefined || (period !== "all" && period !== "undated");
+    const range = dateRange ?? (isDatedPeriod ? getDateRange(period, { now, from, through }) : null);
     const invalidRange = isDatedPeriod && !range;
     let excludedUndated = 0;
 
     const matches = invalidRange ? [] : index.filter(({ transaction, instant, search: indexedText }) => {
+        if (transactionKey && transaction.key !== transactionKey) return false;
         if (type !== "all" && transaction.type !== type) return false;
         if (categoryLevels.some(level => filters[level] && filters[level] !== transaction[level].key)) return false;
         if (!words.every(word => indexedText.includes(word))) return false;
@@ -54,6 +54,13 @@ export function selectHistory(index, filters = {}, now = new Date()) {
         return isInDateRange(instant, range);
     });
 
+    return { matches, excludedUndated, invalidRange };
+}
+
+// Stable ties use projection order. Undated entries are last in either date sort.
+export function selectHistory(index, filters = {}, now = new Date()) {
+    const { matches, excludedUndated, invalidRange } = filterHistoryRows(index, filters, now);
+    const { sort = "newest" } = filters;
     const byAmount = sort === "highest" || sort === "lowest";
     matches.sort((first, second) => {
         if (byAmount) {
@@ -140,6 +147,8 @@ export function createHistoryView(root, { getRecords, openEntry }) {
             .map(name => [name, form.elements.namedItem(name)])
     );
     let index = [];
+    let selectedTransaction;
+    let pendingFilters;
     let matching = [];
     let renderedSnapshot;
     let sourceCategories = {};
@@ -242,6 +251,8 @@ export function createHistoryView(root, { getRecords, openEntry }) {
         midnightTimer = setTimeout(refresh, getDateRange("today", { now }).end - now + 50);
         const { partitions, snapshot } = getRecords();
         if (!projected || renderedSnapshot !== snapshot) {
+            // Exact entry keys are meaningful only in the source snapshot.
+            selectedTransaction = undefined;
             index = createHistoryIndex(projectTransactions(partitions));
             categoryLabels = getCategoryLabels(index);
             refreshCategories(partitions);
@@ -250,12 +261,29 @@ export function createHistoryView(root, { getRecords, openEntry }) {
             resultsDirty = true;
         }
 
+        if (pendingFilters) {
+            const { filters, snapshot: origin } = pendingFilters;
+            pendingFilters = undefined;
+            if (origin === snapshot) {
+                for (const [name, input] of Object.entries(controls)) {
+                    if (!categoryLevels.includes(name)) input.value = filters[name] ?? input.options?.[0]?.value ?? "";
+                }
+                const sources = Object.fromEntries(categoryLevels.map(level => [
+                    level, resolveHistoryPath(partitions, filters[level] ?? "")
+                ]));
+                refreshCategories(partitions, sources);
+                form.querySelector("details").open = categoryLevels.some(level => filters[level]);
+                selectedTransaction = filters.transactionKey;
+                currentPage = 0;
+                resultsDirty = true;
+            }
+        }
         if (!resultsDirty && renderedDay === today) return;
         resultsDirty = false;
         renderedDay = today;
         element("custom").hidden = controls.period.value !== "custom";
         const filters = Object.fromEntries(Object.entries(controls).map(([name, input]) => [name, input.value]));
-        const result = selectHistory(index, filters, now);
+        const result = selectHistory(index, { ...filters, transactionKey: selectedTransaction }, now);
         ({ matches: matching, byAmount } = result);
         const { summary } = result;
         currentPage = Math.min(currentPage, Math.max(0, Math.ceil(matching.length / listPageSize) - 1));
@@ -270,7 +298,8 @@ export function createHistoryView(root, { getRecords, openEntry }) {
         element("date-note").textContent = result.excludedUndated
             ? `${countFormat.format(result.excludedUndated)} matching ${result.excludedUndated === 1 ? "entry has" : "entries have"} no usable date and cannot appear in this period.`
             : "";
-        element("results-status").textContent = `${countFormat.format(matching.length)} ${matching.length === 1 ? "transaction" : "transactions"}`;
+        element("results-status").textContent = selectedTransaction ? "Selected spend · " + matching.length
+            : `${countFormat.format(matching.length)} ${matching.length === 1 ? "transaction" : "transactions"}`;
         const empty = element("empty");
         empty.hidden = matching.length !== 0;
         empty.textContent = result.invalidRange
@@ -280,6 +309,7 @@ export function createHistoryView(root, { getRecords, openEntry }) {
     }
 
     function filterChanged(event) {
+        selectedTransaction = undefined;
         const name = event.target.name;
         const { partitions } = getRecords();
         if (categoryLevels.includes(name)) {
@@ -297,6 +327,7 @@ export function createHistoryView(root, { getRecords, openEntry }) {
     form.addEventListener("input", event => { if (event.target === controls.search) filterChanged(event); });
     form.addEventListener("change", event => { if (event.target !== controls.search) filterChanged(event); });
     form.addEventListener("reset", () => {
+        selectedTransaction = undefined;
         sourceCategories = {};
         currentPage = 0;
         resultsDirty = true;
@@ -318,6 +349,7 @@ export function createHistoryView(root, { getRecords, openEntry }) {
 
     return {
         refresh,
+        applyFilters(filters, snapshot) { pendingFilters = { filters, snapshot }; },
         restoreFocus(key) {
             (rowButtons.get(key) ?? element("results-title")).focus({ preventScroll: true });
         }
@@ -325,7 +357,7 @@ export function createHistoryView(root, { getRecords, openEntry }) {
 }
 
 // Labels in rows use the same sibling distinctions as the category selectors.
-function getCategoryLabels(index) {
+export function getCategoryLabels(index) {
     const partitions = getHistoryCategories(index, "partition");
     const expensesByPartition = new Map(partitions.map(({ key }) => [key, []]));
     const detailsByExpense = new Map();
