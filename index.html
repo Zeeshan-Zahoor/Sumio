@@ -57,6 +57,7 @@
     <link rel="stylesheet" href="update_progress.css">
     <link rel="stylesheet" href="backup.css">
     <link rel="stylesheet" href="overview.css">
+    <link rel="stylesheet" href="history.css">
 
 </head>
 
@@ -66,6 +67,10 @@
             <img id="icon" src="small_sigma_3.png" alt="">
             <h3 id="hero">Sumio</h3>
         </div>
+        <nav class="view-nav" aria-label="Main navigation">
+            <a href="#overview" aria-current="page">Overview</a>
+            <a href="#history">History</a>
+        </nav>
         <div class="navbar">
             <button id="install-btn" class="hide">Install App</button>
 
@@ -89,8 +94,8 @@
 
         </div>
     </header>
-    <main class="container overview-page">
-        <h1>Financial overview</h1>
+    <main id="overview" class="container overview-page">
+        <h1 tabindex="-1">Financial overview</h1>
         <div class="overview-grid">
             <section class="overview-panel wallet-panel" aria-labelledby="wallet-title">
                 <h2 id="wallet-title">Available balance</h2>
@@ -140,6 +145,82 @@
             <div class="partition-container"></div>
             <p id="overview-empty" class="overview-empty" hidden>Create a section to set money aside for expenses.</p>
         </section>
+    </main>
+
+    <main id="history" class="container history-page" aria-labelledby="history-title" hidden>
+        <h1 id="history-title" tabindex="-1">Transaction history</h1>
+        <p class="history-caption">Spends and credits still saved in Sumio. Deleted entries and records from before you started tracking are omitted.</p>
+        <dl class="history-summary" aria-label="Filtered activity">
+            <div><dt>Spending</dt><dd id="history-spending">—</dd><dd id="history-spend-count"></dd></div>
+            <div><dt>Credits</dt><dd id="history-credits">—</dd><dd id="history-credit-count"></dd></div>
+            <div><dt>Average spend</dt><dd id="history-average">—</dd></div>
+        </dl>
+        <div class="history-layout">
+            <form id="history-filters" class="history-filters" aria-label="Transaction filters">
+                <label class="history-search">Search
+                    <input type="search" name="search" placeholder="Remark or category" autocomplete="off">
+                </label>
+                <div class="history-fields">
+                    <label>Type
+                        <select name="type">
+                            <option value="all">All types</option>
+                            <option value="spend">Spends</option>
+                            <option value="credit">Credits</option>
+                        </select>
+                    </label>
+                    <label>Date
+                        <select name="period">
+                            <option value="all">All recorded</option>
+                            <option value="today">Today</option>
+                            <option value="yesterday">Yesterday</option>
+                            <option value="week">This week</option>
+                            <option value="month">This month</option>
+                            <option value="previous-month">Previous month</option>
+                            <option value="custom">Custom range</option>
+                            <option value="undated">Undated</option>
+                        </select>
+                    </label>
+                    <div id="history-custom" class="history-fields" hidden>
+                        <label>From <input type="date" name="from"></label>
+                        <label>Through <input type="date" name="through"></label>
+                    </div>
+                </div>
+                <div class="history-filter-actions">
+                    <details>
+                        <summary>More filters</summary>
+                        <div class="history-fields">
+                            <label>Partition <select name="partition"></select></label>
+                            <label>Expense <select name="expense"></select></label>
+                            <label>Sub-detail <select name="subDetail"></select></label>
+                            <label>Sort
+                                <select name="sort">
+                                    <option value="newest">Newest first</option>
+                                    <option value="oldest">Oldest first</option>
+                                    <option value="highest">Highest amount</option>
+                                    <option value="lowest">Lowest amount</option>
+                                </select>
+                            </label>
+                        </div>
+                    </details>
+                    <button class="history-control history-reset" type="reset">Reset filters</button>
+                </div>
+            </form>
+            <section class="history-results" aria-labelledby="history-results-title">
+                <div class="history-results-heading">
+                    <h2 id="history-results-title" tabindex="-1">Transactions</h2>
+                    <p id="history-results-status" role="status"></p>
+                </div>
+                <p id="history-date-note" class="history-note"></p>
+                <p id="history-summary-note" class="history-note"></p>
+                <p id="history-empty" class="history-empty" hidden></p>
+                <div id="history-list"></div>
+                <nav id="history-pagination" aria-label="Transaction pages" hidden>
+                    <button type="button" class="history-control" id="history-previous">Previous</button>
+                    <span id="history-page" role="status"></span>
+                    <button type="button" class="history-control" id="history-next">Next</button>
+                </nav>
+            </section>
+        </div>
     </main>
 
     <div class="edit-amount-modal hide">
