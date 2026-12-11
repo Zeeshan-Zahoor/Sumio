@@ -21,7 +21,7 @@
 }
 
 .expense-card:hover {
-  background-color: #5e69e1c1;
+  background-color: var(--accent-muted);
   transition: ease 0.2s;
 }
 

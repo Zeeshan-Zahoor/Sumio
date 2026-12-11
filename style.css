@@ -1,3 +1,24 @@
+:root {
+  --bg-surface: var(--bg-card);
+  --bg-elevated: var(--bg-raised);
+  --bg-elevated-inverted: var(--bg-card);
+  --bg-elevated-section: var(--bg-raised);
+  --bg-surface-section: var(--bg-raised);
+  --bg-modal: var(--bg-card);
+  --bg-menu-btns: var(--bg-raised);
+  --bg-modal-btns-save: var(--accent-primary);
+  --bg-modal-btns-cancel: var(--bg-raised);
+  --bg-sub-detail: var(--bg-raised);
+  --text-primary-inverted: var(--text-on-accent);
+  --text-muted: var(--text-secondary);
+  --text-muted-I: var(--border-soft);
+  --folder-fill: var(--accent-ink);
+  --outline-I: var(--accent-primary);
+  --link-color: var(--accent-ink);
+  --slider-hover: var(--accent-muted);
+  --individual-detail-focus: var(--accent-muted);
+}
+
 /* Reset default spacing */
 * {
   margin: 0;
@@ -25,6 +46,7 @@ body {
   overflow: hidden;
   background-color: var(--bg-main);
   padding-bottom: env(safe-area-inset-bottom);
+  color: var(--text-primary);
 }
 
 
@@ -46,11 +68,26 @@ header {
 
 }
 
+button:focus-visible,
+[contenteditable]:focus-visible,
 input:focus {
   outline: 2px solid var(--outline-I);
 }
-input::placeholder {
+input:not([type="file"]) {
+  background-color: var(--bg-main);
   color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--border-input);
+}
+input::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+button:not(:disabled):hover {
+  --bg-modal-btns-save: var(--primary-hover);
+  --bg-modal-btns-cancel: var(--accent-muted);
+}
+button:not(:disabled):active {
+  --bg-modal-btns-save: var(--primary-active);
 }
 .logo-name {
   width: 100%;
@@ -59,7 +96,6 @@ input::placeholder {
   justify-content: flex-start;
   gap: 5px;
   align-items: center;
-  background-color: rgba(168, 30, 30, 0);
 }
 
 #icon {
@@ -220,18 +256,18 @@ main {
 
 /* Expense Card */
 .expense-card {
-  border: 0.5px solid rgba(0, 0, 0, 0.241);
+  border: 0.5px solid var(--border-soft);
   padding: 8px;
   border-radius: 8px;
   margin-top: 10px;
   text-align: center;
   height: 70px;
   min-height: 60px;
-  background-color: #f1f6ff;
+  background-color: var(--bg-card);
 }
 
 .expense-card h3 {
-  color: #020077;
+  color: var(--accent-ink);
   font-size: 18px;
 }
 
@@ -241,8 +277,8 @@ button {
   padding: 6px;
   margin-bottom: 5px;
   font-size: 16px;
-  /* background-color: #020077; */
-  color: white;
+  /* background-color: var(--accent-ink); */
+  color: var(--text-primary);
   border: none;
   border-radius: 8px;
   cursor: pointer;
@@ -250,17 +286,16 @@ button {
 }
 
 /* button:hover { */
-  /* background-color: #020077; */
+  /* background-color: var(--accent-ink); */
 /* } */
 
 .expense-card:hover {
-  background-color: #a1bee1;
+  background-color: var(--accent-muted);
 }
 
 footer {
   text-align: center;
   padding: 2px;
-  opacity: 0.9;
   font-family: sans-serif;
   font-size: x-small;
   border-top: 1px solid var(--border-soft);
@@ -331,7 +366,7 @@ footer {
 
 /* theme  */
 .add-expense-btn {
-  color: #fff;
+  color: var(--text-primary);
   border: none;
   border-radius: 14px;
   font-weight: 500;

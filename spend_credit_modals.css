@@ -58,8 +58,8 @@
     font-weight: bold;
 }
 #cancel-spend-btn:hover, #cancel-credit-btn:hover , #cancel-add-btn:hover{
-    background-color: rgba(128, 128, 128, 0.825);
-    color: black;
+    background-color: var(--accent-muted);
+    color: var(--text-primary);
 }
 
 .hide {

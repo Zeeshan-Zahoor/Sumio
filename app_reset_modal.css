@@ -13,7 +13,7 @@
     width: 80%;
     max-width: 360px;
     height: fit-content;
-    background: var(--text-primary-inverted);
+    background: var(--bg-modal);
     border-radius: 16px;
     padding: 20px;
     box-shadow: var(--shadow-soft);
@@ -64,7 +64,7 @@
     border-radius: 10px;
     border: none;
     background: var(--accent-danger);
-    color: var(--text-primary);
+    color: var(--text-on-accent);
 }
 
 .hide {

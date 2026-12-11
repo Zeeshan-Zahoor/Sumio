@@ -12,7 +12,7 @@
 }
 
 .update-container {
-    background: var(--text-primary-inverted);
+    background: var(--bg-modal);
     color: var(--text-primary);
     border: 1px solid var(--border-soft);
     padding: 30px;
@@ -37,11 +37,11 @@
 #progress-bar {
     height: 100%;
     width: 0%;
-    background: var(--folder-fill);
+    background: var(--accent-primary);
     display: flex;
     align-items: center;
     justify-content: center;
-    color: #083b6d;
+    color: var(--text-on-accent);
     font-size: 12px;
     font-weight: 600;
     transition: width 0.25s ease;
@@ -50,6 +50,7 @@
 }
 
 #progress-text {
+    background: var(--bg-modal);
     pointer-events: none;
 }
 

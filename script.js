@@ -1,13 +1,16 @@
 import {
     getExpenseFinancialSummary,
     getExpenseRemainingAmount,
-    getPartitionRemainingAmount,
     getPartitionUnassignedFunds,
-    getTotalRemainingPartitionFunds,
-    getUnsectionedFunds,
-    getWalletBalance
+    getTotalRemainingPartitionFunds
 } from "./finance.js";
 import { readTransactionTimestamp } from "./analytics.js";
+import {
+    formatOverviewAmount,
+    formatPartitionUtilization,
+    getPartitionOverview,
+    renderFinancialOverview
+} from "./overview.js";
 import {
     BACKUP_FIELDS_KEY,
     BackupError,
@@ -32,8 +35,7 @@ console.log("Let's Write Some JavaScript");
 
 // DOM Elements that are global/static
 const editAmount_Win = document.getElementsByClassName("edit-amount-modal")[0];
-const totalBalanceDisplay = document.getElementById("total-balance");
-const unSectionedBalanceDisplay = document.getElementById("un-sectioned");
+const overviewPage = document.querySelector(".overview-page");
 const enteredAmountInput = document.getElementById("entered-amount");
 const partitionContainer = document.getElementsByClassName("partition-container")[0]; // this is the wrapper that holds partition cards
 const addPartitionBtn = document.getElementById("add-partition-btn");
@@ -66,42 +68,11 @@ window.addEventListener("online", () => {
     showToast("Back online", "success");
 });
 
-// Load smooth scrolling when available without blocking offline startup.
-const container = document.querySelector('.container')
-const content = container.querySelector('.partition-container')
-let smoothScroll;
-let scrollingPaused = false;
-
-const lenis = {
-    start() {
-        scrollingPaused = false;
-        smoothScroll?.start();
-    },
-    stop() {
-        scrollingPaused = true;
-        smoothScroll?.stop();
-    }
+// Keep native scrolling available offline and pause it behind existing overlays.
+const dashboardScroll = {
+    start() { overviewPage.classList.remove("scroll-paused"); },
+    stop() { overviewPage.classList.add("scroll-paused"); }
 };
-
-import('https://unpkg.com/@studio-freight/lenis?module').then(({ default: Lenis }) => {
-    smoothScroll = new Lenis({
-        wrapper: container,
-        content: content,
-        smooth: true,
-        lerp: 0.08,
-    });
-
-    if (scrollingPaused) smoothScroll.stop();
-
-    function raf(time) {
-        smoothScroll.raf(time);
-        requestAnimationFrame(raf);
-    }
-
-    requestAnimationFrame(raf);
-}).catch(() => {
-    // Use native scrolling when the CDN is unavailable.
-});
 
 // App state
 let totalBalance = 0;
@@ -227,10 +198,10 @@ async function changeFinancialRecords(change, expected = loadedFinancialSnapshot
 const htmlEntities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escapeHTML = (value) => String(value).replace(/[&<>"']/g, character => htmlEntities[character]);
 
-const lightModeIcon = `<svg xmlns="http://www.w3.org/2000/svg" class="theme-icon"height="24px" viewBox="0 -960 960 960" width="24px" fill="#EFEFEF"><path d="M480-360q50 0 85-35t35-85q0-50-35-85t-85-35q-50 0-85 35t-35 85q0 50 35 85t85 35Zm0 80q-83 0-141.5-58.5T280-480q0-83 58.5-141.5T480-680q83 0 141.5 58.5T680-480q0 83-58.5 141.5T480-280ZM200-440H40v-80h160v80Zm720 0H760v-80h160v80ZM440-760v-160h80v160h-80Zm0 720v-160h80v160h-80ZM256-650l-101-97 57-59 96 100-52 56Zm492 496-97-101 53-55 101 97-57 59Zm-98-550 97-101 59 57-100 96-56-52ZM154-212l101-97 55 53-97 101-59-57Zm326-268Z"/></svg>`;
+const lightModeIcon = `<svg xmlns="http://www.w3.org/2000/svg" class="theme-icon"height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor"><path d="M480-360q50 0 85-35t35-85q0-50-35-85t-85-35q-50 0-85 35t-35 85q0 50 35 85t85 35Zm0 80q-83 0-141.5-58.5T280-480q0-83 58.5-141.5T480-680q83 0 141.5 58.5T680-480q0 83-58.5 141.5T480-280ZM200-440H40v-80h160v80Zm720 0H760v-80h160v80ZM440-760v-160h80v160h-80Zm0 720v-160h80v160h-80ZM256-650l-101-97 57-59 96 100-52 56Zm492 496-97-101 53-55 101 97-57 59Zm-98-550 97-101 59 57-100 96-56-52ZM154-212l101-97 55 53-97 101-59-57Zm326-268Z"/></svg>`;
 
 const darkModeIcon = `<svg xmlns="http://www.w3.org/2000/svg" class="theme-icon" height="24px" viewBox="0 -960 960 960"
-                    width="24px" fill="#EFEFEF">
+                    width="24px" fill="currentColor">
                     <path
                         d="M600-640 480-760l120-120 120 120-120 120Zm200 120-80-80 80-80 80 80-80 80ZM483-80q-84 0-157.5-32t-128-86.5Q143-253 111-326.5T79-484q0-146 93-257.5T409-880q-18 99 11 193.5T520-521q71 71 165.5 100T879-410q-26 144-138 237T483-80Zm0-80q88 0 163-44t118-121q-86-8-163-43.5T463-465q-61-61-97-138t-43-163q-77 43-120.5 118.5T159-484q0 135 94.5 229.5T483-160Zm-20-305Z" />
                 </svg>`;
@@ -369,7 +340,7 @@ window.onload = async () => {
 // Show/hide partition modal
 function show_Add_Partition_Modal() {
     partitionModal.classList.remove("hide");
-    lenis.stop();
+    dashboardScroll.stop();
 }
 
 document.querySelector(".edit-amount-btn").addEventListener("click", () => {
@@ -380,7 +351,7 @@ document.querySelector(".edit-amount-btn").addEventListener("click", () => {
 function show_Edit_Amount_Window() {
     setTimeout(() => {
         editAmount_Win.classList.remove("hide");
-        lenis.stop();
+        dashboardScroll.stop();
         enteredAmountInput.value = `${(totalBalance)}`
     }, 150)
 }
@@ -389,14 +360,14 @@ document.getElementById("entered-amount").addEventListener("keydown", (e) => {
     if (e.key == "Enter") {
         editAmount()
         editAmount_Win.classList.add("hide");
-        lenis.start();
+        dashboardScroll.start();
     }
 })
 
 document.querySelector(".edit-amount-modal").addEventListener("click", (e) => {
     if (e.target.classList.contains("edit-amount-modal")) {
         editAmount_Win.classList.add("hide");
-        lenis.start();
+        dashboardScroll.start();
     }
     setTimeout(() => {
         if (e.target.classList.contains("enter-btn")) {
@@ -404,7 +375,7 @@ document.querySelector(".edit-amount-modal").addEventListener("click", (e) => {
         }
         if (e.target.classList.contains("cancel-btn")) {
             editAmount_Win.classList.add("hide")
-            lenis.start();
+            dashboardScroll.start();
         }
 
     }, 200)
@@ -415,7 +386,7 @@ document.querySelector(".add-amount-icon").addEventListener("click", (e) => {
         const addAmountModal = document.querySelector(".add-modal");
         setTimeout(() => {
             addAmountModal.classList.remove("hide");
-            lenis.stop();
+            dashboardScroll.stop();
             document.getElementById("adding-amount").value = "";
         }, 200)
     }
@@ -431,13 +402,13 @@ document.querySelector(".add-modal")?.addEventListener("click", (e) => {
     if (e.target.closest(".cancel-add-btn")) {
         setTimeout(() => {
             document.querySelector(".add-modal").classList.add("hide");
-            lenis.start();
+            dashboardScroll.start();
         }, 200)
     }
 
     if (e.target.classList.contains("add-modal")) {
         document.querySelector(".add-modal").classList.add("hide");
-        lenis.start();
+        dashboardScroll.start();
     }
 
 })
@@ -458,17 +429,17 @@ const addTotalAmount = () => changeFinancialRecords(async commit => {
     if (!hasAmount(rawAmount) || !Number.isFinite(amount) || amount <= 0) {
         showToast("❌ Invalid Amount!", "error");
         document.querySelector(".add-modal").classList.add("hide");
-        lenis.start();
+        dashboardScroll.start();
         return;
     }
 
     totalBalance += amount;
     await commit({ totalBalance: String(totalBalance) });
-    renderTotalBalance();
+    renderOverview();
 
     //close modal
     document.querySelector(".add-modal").classList.add("hide");
-    lenis.start();
+    dashboardScroll.start();
 });
 
 document.querySelector(".add-partition-section")?.addEventListener("click", (e) => {
@@ -488,48 +459,54 @@ const editAmount = () => changeFinancialRecords(async commit => {
             enteredAmount > 99999999999
         ) {
             editAmount_Win.classList.add("hide");
-            lenis.start();
+            dashboardScroll.start();
             showToast("❌ Amount cannot be below allocated partitions or exceed the limit.", "error")
             return;
         }
         totalBalance = enteredAmount;
         await commit({ totalBalance: String(totalBalance) });
-        renderTotalBalance()
+        renderOverview()
     } else {
         showToast("❌ Invalid Amount!", "error");
     }
     editAmount_Win.classList.add("hide");
-    lenis.start();
+    dashboardScroll.start();
 });
+
+const overviewTrashIcon = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16m-10 4v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>`;
 
 // Create partition card (renders the partition and its own expenses)
 const createPartitionCard = (partitionObj, partIndex) => {
     const partitionCard = document.createElement("div");
     partitionCard.className = "partition-card";
+    partitionCard.dataset.partitionIndex = partIndex;
 
-    const unassigned = Math.max(0, getPartitionUnassignedFunds(partitionObj));
-
+    const { allocated, remaining, unassigned, utilization, progress } = getPartitionOverview(partitionObj);
 
     partitionCard.innerHTML = `
         <div class="partition-details">
-            <h3 class="partition-title" contenteditable="${Boolean(canWriteFinancialRecords())}" >${escapeHTML(partitionObj.name)}</h3>
-            <div class="partition-details-inner">
-                <h4>Balance: ₹${getPartitionRemainingAmount(partitionObj).toLocaleString('en-IN')}</h4>
-                <h5>Not yet assigned: ₹${unassigned.toLocaleString('en-IN')}</h5>
+            <h3 class="partition-title" contenteditable="${Boolean(canWriteFinancialRecords())}">${escapeHTML(partitionObj.name)}</h3>
+            <dl class="partition-details-inner">
+                <div><dt>Remaining</dt><dd>${formatOverviewAmount(remaining)}</dd></div>
+                <div><dt>Allocated</dt><dd>${formatOverviewAmount(allocated)}</dd></div>
+                <div><dt>Unassigned</dt><dd>${formatOverviewAmount(unassigned)}</dd></div>
+            </dl>
+            <div class="partition-utilization">
+                <progress max="100" value="${progress}" aria-hidden="true"></progress>
+                <span>${formatPartitionUtilization(utilization)}</span>
             </div>
         </div>
         <div class="expense-container"></div>
-        <div class="partition-card-btns"> 
-            <svg xmlns="http://www.w3.org/2000/svg" enable-background="new 0 0 20 20" height="40px" class="add-expense-btn" data-index="${partIndex}" viewBox="0 0 20 20" width="48px" fill="#000451c5"><g><rect fill="none" height="20" width="20"/></g><g><g><rect height="1.5" width="9" x="3" y="5"/><rect height="1.5" width="6" x="3" y="11.25"/><rect height="1.5" width="9" x="3" y="8.12"/><polygon points="14.75,11.25 14.75,8 13.25,8 13.25,11.25 10,11.25 10,12.75 13.25,12.75 13.25,16 14.75,16 14.75,12.75 18,12.75 18,11.25"/></g></g></svg>
-
-            
-            <svg xmlns="http://www.w3.org/2000/svg" height="30px" class="delete-btn" data-index="${partIndex}" viewBox="0 0 24 24" width="30px" fill="#000451a6"><path d="M0 0h24v24H0V0z" fill="none"/><path d="M15 16h4v2h-4zm0-8h7v2h-7zm0 4h6v2h-6zM3 18c0 1.1.9 2 2 2h6c1.1 0 2-.9 2-2V8H3v10zm2-8h6v8H5v-8zm5-6H6L5 5H2v2h12V5h-3z"/></svg>
+        <div class="partition-card-btns">
+            <button type="button" class="overview-button add-expense-btn" data-index="${partIndex}"><span aria-hidden="true">+</span> Add expense</button>
+            <button type="button" class="overview-icon delete-btn" data-index="${partIndex}" aria-label="Delete section ${escapeHTML(partitionObj.name)}">${overviewTrashIcon}</button>
         </div>
     `;
 
     // Append card to the wrapper that holds all partitions
     // NOTE: partitionContainer is the element that contains all partition cards
     partitionContainer.appendChild(partitionCard);
+
 
     const title = partitionCard.querySelector(".partition-title");
     watchInlineEdits(title, ".partition-title", async () => {
@@ -543,7 +520,7 @@ const createPartitionCard = (partitionObj, partIndex) => {
     if (partitionObj.expenses.length === 0) {
         const message = document.createElement("div");
         message.className = "expense-message";
-        message.textContent = "Add expenses and allocate amounts";
+        message.textContent = "No expenses in this section yet.";
         myExpenseContainer.appendChild(message);
     }
 
@@ -553,20 +530,18 @@ const createPartitionCard = (partitionObj, partIndex) => {
         const card = document.createElement("div");
 
         card.className = "expense-card";
+        card.dataset.expenseIndex = expenseIndex;
         card.innerHTML = `
-            <div class="expense-details"> 
-                <h4>${escapeHTML(expense.expenseName)}</h4>
-                <h5>Balance: ₹${getExpenseRemainingAmount(expense).toLocaleString('en-IN')}</h5>
-            </div>
-            
-            <svg fill="#33236fe3" version="1.1" id="Capa_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" class="delete-expense-btn" data-exp-index="${expenseIndex}" viewBox="0 0 560.801 560.801" width="25px" xml:space="preserve" stroke="#000000" stroke-width="0.005608010000000001"><g id="SVGRepo_bgCarrier" stroke-width="0"></g><g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round"></g><g id="SVGRepo_iconCarrier"> <g> <g> <path class="delete-expense-btn-folder" d="M560.801,124.997c0-9.33-7.562-16.891-16.893-16.891H314.182c-9.33,0-22.24-1.971-28.834-8.565l-50.435-47.057 c-6.598-6.597-19.508-11.943-28.834-11.943H16.891C7.561,40.541,0,48.102,0,57.432v371.615c0,9.33,7.561,16.893,16.891,16.893 h225.207c-10.015-22.791-15.75-47.869-15.75-74.322c0-102.449,83.361-185.806,185.806-185.806 c61.004,0,114.75,29.939,148.646,75.484V124.997z"></path> <path class="delete-expense-btn-minus" d="M412.154,222.969c-82.088,0-148.646,66.596-148.646,148.646S330.064,520.26,412.154,520.26 c82.127,0,148.646-66.592,148.646-148.645C560.801,289.561,494.281,222.969,412.154,222.969z M512.143,398.312h-199.98v-50.674 h199.98V398.312z"></path> </g> </g> </g></svg>
+            <button type="button" class="expense-details">
+                <span>${escapeHTML(expense.expenseName || "Unnamed expense")}</span>
+                <small>${formatOverviewAmount(getExpenseRemainingAmount(expense))} remaining</small>
+                <span class="expense-chevron" aria-hidden="true">›</span>
+            </button>
+            <button type="button" class="overview-icon delete-expense-btn" aria-label="Delete expense ${escapeHTML(expense.expenseName)}">${overviewTrashIcon}</button>
         `;
 
-        // When clicking the expense card (not the delete button) show details
-        card.addEventListener("click", (e) => {
-            if (!e.target.closest(".delete-expense-btn")) {
-                openExpense(expense.expenseName, partIndex, expenseIndex);
-            }
+        card.querySelector(".expense-details").addEventListener("click", () => {
+            openExpense(expense.expenseName, partIndex, expenseIndex);
         });
 
         // Delete button for the expense (within this partition)
@@ -587,7 +562,7 @@ const createPartitionCard = (partitionObj, partIndex) => {
         setTimeout(() => {
             expenseInput.value = "";
             expenseModal.classList.remove("hide");
-            lenis.stop();
+            dashboardScroll.stop();
             expenseInput.focus();
         }, 200)
     });
@@ -609,6 +584,8 @@ const updatePartitionTitle = (partitionCard, partIndex) => changeFinancialRecord
     if(partitions[partIndex].name === newName) return false;
     partitions[partIndex].name = newName;
     await commit({ partitions: JSON.stringify(partitions) });
+    partitionCard.querySelector(".delete-btn").setAttribute("aria-label", `Delete section ${newName}`);
+    renderOverview();
     return true;
 });
 
@@ -621,29 +598,13 @@ const deletePartition = (partIndex, expected) => changeFinancialRecords(async co
 
 // Render (clear + create) all partitions
 const renderAllPartitions = () => {
-    renderTotalBalance()
-
-    // Clear old DOM
-    partitionContainer.innerHTML = "";
-    // Re-create
-
-    if (partitions.length === 0) { // show initial partitions message
-        document.querySelector(".partition-message-outer").classList.remove("hide");
-        lenis.stop();
-    } else {
-        document.querySelector(".partition-message-outer").classList.add("hide");
-        lenis?.start();
-    }
-
+    renderOverview();
+    partitionContainer.replaceChildren();
+    document.getElementById("overview-empty").hidden = partitions.length !== 0;
     partitions.forEach((partitionObj, i) => createPartitionCard(partitionObj, i));
 };
 
-const renderTotalBalance = () => {
-    const balance = getWalletBalance(totalBalance);
-    const unsectioned = getUnsectionedFunds(totalBalance, partitions);
-    totalBalanceDisplay.innerText = `Total Balance: ₹${balance.toLocaleString('en-IN')}`;
-    unSectionedBalanceDisplay.innerText = `Un-sectioned: ₹${unsectioned.toLocaleString('en-IN')}`;
-}
+const renderOverview = () => renderFinancialOverview(overviewPage, totalBalance, partitions);
 
 const addPartition = () => changeFinancialRecords(async commit => {
     const partitionName = partitionInputName.value.trim();
@@ -665,7 +626,7 @@ const addPartition = () => changeFinancialRecords(async commit => {
             setTimeout(() => {   //add a delay for button animation
                 partitionModal.classList.add("hide");
             }, 200)
-            lenis?.start();
+            dashboardScroll.start();
         } else {
             showToast("Opps! No enough balance.", "error");
         }
@@ -686,7 +647,7 @@ partitionModal.addEventListener("click", (e) => {
     if (e.target.classList.contains("cancel-partition-btn")) {
         setTimeout(() => {   //add a delay for button animation
             partitionModal.classList.add("hide");
-            lenis?.start();
+            dashboardScroll.start();
         }, 200)
     }
 });
@@ -704,7 +665,7 @@ const saveExpense = () => changeFinancialRecords(async commit => {
         setTimeout(() => {
             expenseModal.classList.add("hide");
         }, 200)
-        lenis?.start();
+        dashboardScroll.start();
 
         return;
     }
@@ -735,7 +696,7 @@ const saveExpense = () => changeFinancialRecords(async commit => {
         expenseInputAmount.value = "";
         setTimeout(() => {
             expenseModal.classList.add("hide");
-            lenis.start();
+            dashboardScroll.start();
         }, 200)
 
     } else {
@@ -759,7 +720,7 @@ cancelExpenseBtn?.addEventListener("click", () => {
     setTimeout(() => {
         expenseModal.classList.add("hide");
     }, 200)
-    lenis.start();
+    dashboardScroll.start();
     activePartitionIndex = null;
 });
 
@@ -808,6 +769,7 @@ const openExpense = (expenseName, partitionIndex, expenseIndex) => {
 
     if (!expenseDetails_Model) return;
     expenseDetails_Model.classList.remove("hide");
+    dashboardScroll.stop();
     expenseTitle.innerText = `${expenseName}`;
 
     expenseDetails_Model.style.transition = "transform 0.2s ease";
@@ -850,10 +812,13 @@ function closeExpense() {
             expenseDetails_Model.style.transform = "translate(50%, -50%)";
             expenseDetails_Model.offsetHeight;
             expenseDetails_Model.style.transform = "translate(350%, -50%)";
-            renderTotalBalance()
             renderAllPartitions()
+            dashboardScroll.start()
             setTimeout(() => {
                 expenseDetails_Model.classList.add("hide");
+                partitionContainer.querySelector(
+                    `[data-partition-index="${activePartitionIndex}"] [data-expense-index="${activeExpenseIndex}"] .expense-details`
+                )?.focus({ preventScroll: true });
             }, 500)
         }, 100)
     }
@@ -873,10 +838,7 @@ window.addEventListener("popstate", (event) => {
 // close expense-details modal if it exists
 const closeModalBtn = document.getElementById("close-modal-btn");
 if (closeModalBtn) {
-    closeModalBtn.addEventListener("click", () => {
-        closeExpense()
-        history.back()
-    });
+    closeModalBtn.addEventListener("click", () => history.back());
 }
 
 // Expense Datails Model 
@@ -964,7 +926,7 @@ document.querySelector(".detail").addEventListener("click", (e) => {
     }
 });
 
-const deleteSVG = `<svg class="clear-detail-btn" width="22px" height="64px" viewBox="0 0 1024 1024" class="icon" version="1.1" xmlns="http://www.w3.org/2000/svg" fill="#000000"><g id="SVGRepo_bgCarrier" stroke-width="0"></g><g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round"></g><g id="SVGRepo_iconCarrier"><path d="M667.8 362.1H304V830c0 28.2 23 51 51.3 51h312.4c28.4 0 51.4-22.8 51.4-51V362.2h-51.3z" fill="#00000000"></path><path d="M750.3 295.2c0-8.9-7.6-16.1-17-16.1H289.9c-9.4 0-17 7.2-17 16.1v50.9c0 8.9 7.6 16.1 17 16.1h443.4c9.4 0 17-7.2 17-16.1v-50.9z" fill="#00000000"></path><path d="M733.3 258.3H626.6V196c0-11.5-9.3-20.8-20.8-20.8H419.1c-11.5 0-20.8 9.3-20.8 20.8v62.3H289.9c-20.8 0-37.7 16.5-37.7 36.8V346c0 18.1 13.5 33.1 31.1 36.2V830c0 39.6 32.3 71.8 72.1 71.8h312.4c39.8 0 72.1-32.2 72.1-71.8V382.2c17.7-3.1 31.1-18.1 31.1-36.2v-50.9c0.1-20.2-16.9-36.8-37.7-36.8z m-293.5-41.5h145.3v41.5H439.8v-41.5z m-146.2 83.1H729.5v41.5H293.6v-41.5z m404.8 530.2c0 16.7-13.7 30.3-30.6 30.3H355.4c-16.9 0-30.6-13.6-30.6-30.3V382.9h373.6v447.2z" fill="#00000000211F1E"></path><path d="M511.6 798.9c11.5 0 20.8-9.3 20.8-20.8V466.8c0-11.5-9.3-20.8-20.8-20.8s-20.8 9.3-20.8 20.8v311.4c0 11.4 9.3 20.7 20.8 20.7zM407.8 798.9c11.5 0 20.8-9.3 20.8-20.8V466.8c0-11.5-9.3-20.8-20.8-20.8s-20.8 9.3-20.8 20.8v311.4c0.1 11.4 9.4 20.7 20.8 20.7zM615.4 799.6c11.5 0 20.8-9.3 20.8-20.8V467.4c0-11.5-9.3-20.8-20.8-20.8s-20.8 9.3-20.8 20.8v311.4c0 11.5 9.3 20.8 20.8 20.8z" fill="#00000000211F1E"></path></g></svg>`
+const deleteSVG = `<svg class="clear-detail-btn" width="22px" height="64px" viewBox="0 0 1024 1024" class="icon" version="1.1" xmlns="http://www.w3.org/2000/svg" fill="currentColor"><g id="SVGRepo_bgCarrier" stroke-width="0"></g><g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round"></g><g id="SVGRepo_iconCarrier"><path d="M667.8 362.1H304V830c0 28.2 23 51 51.3 51h312.4c28.4 0 51.4-22.8 51.4-51V362.2h-51.3z" fill="none"></path><path d="M750.3 295.2c0-8.9-7.6-16.1-17-16.1H289.9c-9.4 0-17 7.2-17 16.1v50.9c0 8.9 7.6 16.1 17 16.1h443.4c9.4 0 17-7.2 17-16.1v-50.9z" fill="none"></path><path d="M733.3 258.3H626.6V196c0-11.5-9.3-20.8-20.8-20.8H419.1c-11.5 0-20.8 9.3-20.8 20.8v62.3H289.9c-20.8 0-37.7 16.5-37.7 36.8V346c0 18.1 13.5 33.1 31.1 36.2V830c0 39.6 32.3 71.8 72.1 71.8h312.4c39.8 0 72.1-32.2 72.1-71.8V382.2c17.7-3.1 31.1-18.1 31.1-36.2v-50.9c0.1-20.2-16.9-36.8-37.7-36.8z m-293.5-41.5h145.3v41.5H439.8v-41.5z m-146.2 83.1H729.5v41.5H293.6v-41.5z m404.8 530.2c0 16.7-13.7 30.3-30.6 30.3H355.4c-16.9 0-30.6-13.6-30.6-30.3V382.9h373.6v447.2z" fill="currentColor"></path><path d="M511.6 798.9c11.5 0 20.8-9.3 20.8-20.8V466.8c0-11.5-9.3-20.8-20.8-20.8s-20.8 9.3-20.8 20.8v311.4c0 11.4 9.3 20.7 20.8 20.7zM407.8 798.9c11.5 0 20.8-9.3 20.8-20.8V466.8c0-11.5-9.3-20.8-20.8-20.8s-20.8 9.3-20.8 20.8v311.4c0.1 11.4 9.4 20.7 20.8 20.7zM615.4 799.6c11.5 0 20.8-9.3 20.8-20.8V467.4c0-11.5-9.3-20.8-20.8-20.8s-20.8 9.3-20.8 20.8v311.4c0 11.5 9.3 20.8 20.8 20.8z" fill="currentColor"></path></g></svg>`
 
 
 function renderSpendTimestamp(createdAt) {
@@ -1043,6 +1005,7 @@ const addExpenseEntry = () => changeFinancialRecords(async commit => {
         remainingProgressionRing.setAttribute('data-spent', `${remaining}`);
         loadProgressionBars();
         renderSpendEntry(listContainer, entry, subDetail.subDetailList.length - 1);
+        renderAllPartitions();
         activeSubDetailElement.querySelector('.sub-detail-total').textContent = `Total: ₹${subDetail.subDetailTotal.toLocaleString("en-IN")}`;
 
         //Close modal and Clear input fields
@@ -1119,12 +1082,13 @@ const addCreditAmount = () => changeFinancialRecords(async commit => {
         "beforeend", `<div class="individual-credit-detail" data-spent-index = "${(subDetail.subDetailList.length) - 1}">
                         <span class="credit-detail-span"> ₹${creditedAmount.toLocaleString('en-IN')} <br> Credited on ${(new Date).toDateString()}</span>
                         <div class="clear-credit-detail-btn">
-                            <svg xmlns="http://www.w3.org/2000/svg"  height="20px" viewBox="0 -960 960 960" width="20px" fill="#EFEFEF"><path d="m336-280-56-56 144-144-144-143 56-56 144 144 143-144 56 56-144 143 144 144-56 56-143-144-144 144Z"/></svg>
+                            <svg xmlns="http://www.w3.org/2000/svg"  height="20px" viewBox="0 -960 960 960" width="20px" fill="currentColor"><path d="m336-280-56-56 144-144-144-143 56-56 144 144 143-144 56 56-144 143 144 144-56 56-143-144-144 144Z"/></svg>
                         </div>
                     </div>`
     );
 
     loadProgressionBars()
+    renderAllPartitions();
 
     document.getElementById("crediting-amount").value = "";
     document.querySelector(".credit-modal").classList.add("hide");
@@ -1189,7 +1153,6 @@ document.querySelector(".detail").addEventListener("click", (e) => {
         loadProgressionBars();
         renderAllPartitions();
         renderAllExpenseDetails();
-        renderTotalBalance();
     });
 });
 
@@ -1380,7 +1343,7 @@ const createSubExpense = (subDetailObject, subDetailIndex, container) => {
                 "beforeend", `<div class="individual-credit-detail" data-spent-index = "${idx++}">
                         <span class="credit-detail-span"> ₹${(expenseEntry.amount).toLocaleString('en-IN')} <br> ${escapeHTML(expenseEntry.remark)}</span>
                         <div class="clear-credit-detail-btn">
-                            <svg xmlns="http://www.w3.org/2000/svg"  height="20px" viewBox="0 -960 960 960" width="20px" fill="#EFEFEF"><path d="m336-280-56-56 144-144-144-143 56-56 144 144 143-144 56 56-144 143 144 144-56 56-143-144-144 144Z"/></svg>
+                            <svg xmlns="http://www.w3.org/2000/svg"  height="20px" viewBox="0 -960 960 960" width="20px" fill="currentColor"><path d="m336-280-56-56 144-144-144-143 56-56 144 144 143-144 56 56-144 143 144 144-56 56-143-144-144 144Z"/></svg>
                         </div>
                     </div> `
 
@@ -1555,7 +1518,6 @@ document.querySelector(".btn-delete-delete-entry")?.addEventListener("click", ()
         loadProgressionBars();
         renderAllPartitions();
         renderAllExpenseDetails();
-        renderTotalBalance();
     }, expected);
 });
 
@@ -1638,7 +1600,7 @@ function confirmDelete() {
 
         function cleanup() {
             confirmOverlay.classList.add("hide");
-            lenis.start();
+            dashboardScroll.start();
             confirmOverlay.removeEventListener("click", onClick);
         }
 
@@ -1726,14 +1688,14 @@ function openDrawer() {
     drawerOverlay.classList.remove("hide");
     drawer.classList.remove("close");
     drawer.classList.add("open");
-    lenis.stop();
+    dashboardScroll.stop();
 }
 
 function closeDrawer() {
     drawer.classList.remove("add");
     drawer.classList.add("close");
     drawerOverlay.classList.add("hide");
-    lenis.start();
+    dashboardScroll.start();
     if (document.querySelector(".theme-box").classList.contains("open")) {
         document.querySelector(".theme-box").classList.remove("open");
     }
@@ -1923,7 +1885,7 @@ backupElement("keep").addEventListener("click", async () => {
 function clearAllData() {
     const warningModal = document.querySelector(".reset-overlay");
     warningModal.classList.remove("hide");
-    lenis.stop();
+    dashboardScroll.stop();
     const resetModal = document.querySelector(".reset-modal");
     const expected = loadedFinancialSnapshot;
     resetModal.onclick = (e) => {
@@ -1938,7 +1900,7 @@ function clearAllData() {
             setTimeout(() => {
                 warningModal.classList.add("hide");
             }, 100)
-            lenis?.start();
+            dashboardScroll.start();
         }
     };
 }
@@ -1979,18 +1941,18 @@ const aboutClose = document.querySelector(".about-close");
 
 document.getElementById("about-btn").addEventListener("click", () => {
     aboutModal.classList.remove("hide");
-    lenis.stop();
+    dashboardScroll.stop();
 })
 
 aboutClose.addEventListener("click", () => {
     aboutModal.classList.add("hide");
-    lenis.start();
+    dashboardScroll.start();
 })
 
 aboutModal.addEventListener("click", (e) => {
     if (e.target === aboutModal) {
         aboutModal.classList.add("hide");
-        lenis.start();
+        dashboardScroll.start();
     }
 })
 
@@ -2022,7 +1984,7 @@ document.getElementById("dark").addEventListener("click", () => {
     localStorage.setItem("theme", appTheme);
     document.getElementById("theme-icon").innerHTML = darkModeIcon;
 
-    document.getElementById("theme-color-meta").setAttribute('content', '#2d2d2d');
+    document.getElementById("theme-color-meta").setAttribute('content', '#141413');
 });
 
 document.getElementById("ivory").addEventListener("click", () => {
@@ -2031,7 +1993,7 @@ document.getElementById("ivory").addEventListener("click", () => {
     localStorage.setItem("theme", appTheme);
     document.getElementById("theme-icon").innerHTML = lightModeIcon;
 
-    document.getElementById("theme-color-meta").setAttribute('content', '#fbefd5');
+    document.getElementById("theme-color-meta").setAttribute('content', '#F7F4ED');
 });
 
 

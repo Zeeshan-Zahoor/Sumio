@@ -1,0 +1,316 @@
+body > header {
+    width: min(100%, 1120px);
+    padding-inline: clamp(12px, 3vw, 30px);
+    box-shadow: none;
+}
+
+.overview-page.container {
+    display: block;
+    width: min(100%, 1120px);
+    max-height: calc(100% - 3.2rem);
+    overflow: auto;
+    scroll-behavior: auto;
+    will-change: auto;
+    padding: clamp(12px, 3vw, 30px);
+    padding-bottom: 44px;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+}
+
+.overview-page.container.scroll-paused { overflow: hidden; }
+body > .edit-amount-modal { z-index: 999; }
+body > footer { background: var(--bg-main); }
+
+.overview-page h1 {
+    margin-bottom: 16px;
+    font-size: clamp(1.45rem, 3.5vw, 2.15rem);
+    letter-spacing: -.045em;
+    line-height: 1.1;
+}
+
+.overview-page h2 {
+    font-size: 1rem;
+    line-height: 1.25;
+    letter-spacing: -.015em;
+}
+
+.overview-grid {
+    display: grid;
+    gap: 12px;
+    grid-template-areas: "wallet" "activity" "distribution";
+}
+
+.overview-panel,
+.overview-page .partition-card,
+.overview-empty {
+    min-width: 0;
+    border: 1px solid var(--border-soft);
+    border-radius: 16px;
+    background: var(--bg-card);
+    padding: clamp(12px, 2.4vw, 20px);
+    overflow-wrap: anywhere;
+}
+
+.wallet-panel { grid-area: wallet; background: var(--bg-raised); }
+.activity-panel { grid-area: activity; }
+.distribution-panel { grid-area: distribution; }
+
+.wallet-total {
+    margin: 4px 0 13px;
+    font-size: clamp(1.6rem, 7vw, 3rem);
+    font-weight: 680;
+    line-height: 1.1;
+    letter-spacing: -.055em;
+}
+
+.wallet-segments {
+    display: flex;
+    height: 7px;
+    overflow: hidden;
+    border-radius: 8px;
+    background: var(--border-soft);
+}
+
+.fund-sectioned { background: var(--fund-0); }
+.fund-unsectioned { background: var(--fund-free); }
+.wallet-segments span { flex-basis: 0; }
+
+.wallet-split,
+.activity-metrics,
+.overview-page .partition-details-inner {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.wallet-split { margin-top: 12px; }
+.activity-metrics { margin-top: 10px; }
+.overview-page dt,
+.overview-note,
+.overview-page #overview-spend-count,
+.overview-page #overview-credit-count {
+    color: var(--text-secondary);
+    font-size: .77rem;
+    line-height: 1.4;
+}
+
+.overview-page dd { margin-top: 2px; font-weight: 620; }
+.activity-metrics dd:first-of-type { font-size: clamp(1.12rem, 3vw, 1.55rem); }
+.overview-page #overview-spend-count,
+.overview-page #overview-credit-count { font-weight: normal; }
+.overview-note { margin-top: 6px; }
+.overview-note:empty { display: none; }
+
+.wallet-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 13px; }
+
+.overview-page .overview-button,
+.overview-page .overview-icon,
+.overview-page .expense-details,
+header .hamburger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: auto;
+    min-height: 44px;
+    height: auto;
+    margin: 0;
+    padding: 7px 11px;
+    border: 1px solid var(--border-input);
+    border-radius: 9px;
+    background: transparent;
+    color: var(--text-primary);
+    box-shadow: none;
+    font: inherit;
+    font-size: .82rem;
+    font-weight: 600;
+    transform: none;
+    transition: none;
+}
+
+header .navbar { align-items: center; }
+header #install-btn {
+    width: auto;
+    height: auto;
+    min-height: 36px;
+    margin: 0;
+    border-color: var(--border-input);
+    padding-inline: 8px;
+    background: var(--bg-card);
+    box-shadow: none;
+    color: var(--text-primary);
+    font-size: .75rem;
+    transition: none;
+}
+header .menu-theme { width: auto; height: auto; border: 0; box-shadow: none; background: transparent; }
+header .hamburger { min-width: 44px; padding: 0; border-color: transparent; }
+.overview-page .overview-primary { border-color: var(--accent-primary); background: var(--accent-primary); color: var(--text-on-accent); }
+.overview-page .overview-primary > span { color: inherit; }
+.overview-page .overview-icon { width: 44px; padding: 0; color: var(--text-secondary); }
+.overview-page button:hover { border-color: var(--accent-primary); }
+.overview-page .overview-button:not(.overview-primary):hover,
+.overview-page .overview-icon:hover,
+header .hamburger:hover { background: var(--accent-muted); }
+.overview-page .overview-primary:hover { background: var(--primary-hover); }
+.overview-page .overview-primary:active { background: var(--primary-active); }
+.overview-page #overview-spending { color: var(--accent-danger); }
+.overview-page #overview-credits { color: var(--accent-positive); }
+.overview-page button:focus-visible,
+.overview-page .partition-title:focus-visible,
+header .hamburger:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+}
+
+.distribution-body {
+    display: grid;
+    grid-template-columns: minmax(60px, 90px) minmax(0, 1fr);
+    gap: 12px;
+    align-items: center;
+    margin-top: 10px;
+}
+
+.fund-doughnut { display: block; width: 100%; overflow: visible; }
+.fund-doughnut circle { fill: none; stroke: var(--fund-color, var(--border-soft)); stroke-width: 14; }
+#overview-arcs[data-highlight] circle:not([data-current]) { opacity: .24; }
+.fund-legend li[tabindex]:hover,
+.fund-legend li[tabindex]:focus { background: var(--accent-muted); }
+.fund-legend li[tabindex]:focus-visible { outline: 2px solid var(--accent-primary); }
+.fund-legend { display: grid; gap: 5px; list-style: none; font-size: .76rem; }
+.fund-legend li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 6px;
+    align-items: baseline;
+}
+.fund-legend strong { max-width: 100px; text-align: end; }
+.fund-dot {
+    display: inline-block;
+    width: .56rem;
+    height: .56rem;
+    border-radius: 50%;
+    vertical-align: baseline;
+}
+.wallet-split .fund-dot { margin-right: 4px; }
+.fund-legend .fund-dot { background: var(--fund-color); }
+.overview-page [data-color="0"] { --fund-color: var(--fund-0); }
+.overview-page [data-color="1"] { --fund-color: var(--fund-1); }
+.overview-page [data-color="2"] { --fund-color: var(--fund-2); }
+.overview-page [data-color="3"] { --fund-color: var(--fund-3); }
+.overview-page [data-color="4"] { --fund-color: var(--fund-4); }
+.overview-page [data-color="free"] { --fund-color: var(--fund-free); }
+
+.overview-partitions { margin-top: 14px; }
+.partitions-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.overview-empty { font-size: .88rem; color: var(--text-secondary); }
+.overview-page .partition-container {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+    background: transparent;
+}
+
+.overview-page .partition-card {
+    display: block;
+    width: auto;
+    margin: 0;
+    box-shadow: none;
+}
+.overview-page .partition-details { padding: 0; background: none; box-shadow: none; text-align: start; }
+.overview-page .partition-title { display: inline-block; margin: 0 0 9px; font-size: 1.05rem; }
+.overview-page .partition-details-inner {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 0;
+}
+.overview-page .partition-details-inner dd { font-size: .89rem; }
+.partition-utilization {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    margin: 10px 0 12px;
+    color: var(--text-secondary);
+    font-size: .73rem;
+}
+.partition-utilization progress {
+    appearance: none;
+    width: 100%;
+    height: 5px;
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--accent-muted);
+    color: var(--accent-primary);
+}
+.partition-utilization progress::-webkit-progress-bar { background: var(--accent-muted); }
+.partition-utilization progress::-webkit-progress-value { background: var(--accent-primary); }
+.partition-utilization progress::-moz-progress-bar { background: var(--accent-primary); }
+
+.overview-page .expense-container { gap: 5px; padding: 0 0 9px; }
+.overview-page .expense-container .expense-card {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0 3px 0 0;
+    background: var(--bg-main);
+    border: 1px solid var(--border-soft);
+    border-radius: 10px;
+    box-shadow: none;
+    transform: none;
+    scale: none;
+    transition: none;
+}
+.overview-page .expense-details {
+    position: relative;
+    display: grid;
+    justify-content: stretch;
+    gap: 2px;
+    width: 100%;
+    min-width: 0;
+    min-height: 52px;
+    padding-inline-end: 24px;
+    text-align: start;
+    border-color: transparent;
+    overflow-wrap: anywhere;
+}
+.expense-details small { color: var(--text-secondary); font-size: .73rem; font-weight: normal; }
+.expense-chevron { position: absolute; inset-inline-end: 8px; top: 50%; translate: 0 -50%; font-size: 1.15rem; color: var(--text-secondary); }
+.overview-page .expense-message { padding: 6px 0; font-size: .8rem; text-align: start; color: var(--text-secondary); }
+.overview-page .overview-icon.delete-expense-btn,
+.overview-page .overview-icon.delete-btn { color: var(--danger-ink); }
+.overview-page .partition-card .partition-card-btns .delete-btn { margin: 0; transform: none; border-radius: 9px; }
+
+@media (min-width: 670px) {
+    .overview-grid {
+        grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+        grid-template-areas: "wallet distribution" "activity distribution";
+        gap: 14px;
+    }
+
+    .distribution-body { grid-template-columns: minmax(85px, 1fr) minmax(0, 1.4fr); margin-top: 20px; gap: 16px; }
+    .overview-page .partition-container { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .fund-legend { font-size: .84rem; gap: 8px; }
+    .fund-legend strong { max-width: 140px; }
+    .overview-partitions { margin-top: 18px; }
+}
+
+.overview-page #add-partition-btn {
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 7px 11px;
+    color: var(--text-primary);
+    font-size: .82rem;
+    white-space: nowrap;
+}
+
+.overview-page #un-sectioned { color: var(--text-primary); }
+.overview-page .expense-details { justify-items: start; }
+.fund-legend li > span:nth-child(2) { justify-self: start; }
+
+@media (min-width: 670px) {
+    .distribution-panel { display: flex; flex-direction: column; }
+    .distribution-body { margin-block: auto; padding-block: 16px; }
+    .fund-doughnut { max-width: 210px; justify-self: center; }
+}

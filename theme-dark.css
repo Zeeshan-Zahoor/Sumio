@@ -1,53 +1,38 @@
 :root[data-theme="dark"] {
-  /* Backgrounds */
-  --bg-main: #1c1c1c;
-  --bg-surface: #2d2d2d;
-  --bg-card: #222222;
-  --bg-elevated: #3d3d3dde;
-  --bg-elevated-inverted: rgb(31, 31, 31);
-  --bg-elevated-section: #0000002e;
-  --bg-surface-section: #6363638a;
-  --bg-modal: #3d3d3d;
-  --bg-menu-btns: #3f3e3e8a;
-  --bg-modal-btns-save: #e5e5e5;
-  --bg-modal-btns-cancel: #5f5d5d54;
-  --bg-sub-detail: rgb(189, 189, 189);
+  color-scheme: dark;
 
-  /* Text */
-  --text-primary: #f4f6ff;
-  --text-primary-inverted: #161617;
-  --text-secondary: #aeb6ff;
-  --text-muted: #b0b0b0;
-  --text-muted-I: #ffffff35;
+  --bg-main: #141413;
+  --bg-card: #20201E;
+  --bg-raised: #292823;
 
-  /* Accent */
-  --accent-primary: #00e6f7;
-  --accent-secondary: #000000;
-  --accent-danger: #fc4c4c;
+  --text-primary: #F5F0E7;
+  --text-secondary: #A8A397;
+  --text-on-accent: #141413;
 
-  /* fills  */
-  --folder-fill: rgba(126, 62, 191, 0.833);
+  --accent-primary: #D5B77D;
+  --primary-hover: #C9AB72;
+  --primary-active: #BC9F67;
+  --accent-muted: #3B3428;
+  --accent-ink: var(--accent-primary);
+  --border-soft: #37342E;
+  --border-input: #827B6B;
+  --accent-positive: #8CB5A0;
+  --accent-danger: #D58E85;
+  --positive-surface: #26352E;
+  --danger-surface: #392B28;
+  --positive-ink: var(--accent-positive);
+  --danger-ink: var(--accent-danger);
+  --shadow-soft: 0 10px 30px rgb(0 0 0 / 11%);
+  --shadow-soft-I: 1px 2px 4px rgb(0 0 0 / 28%);
 
-  /* Borders & shadows */
-  --border-soft: rgba(168, 168, 168, 0.206);
-  --border-input: rgba(255, 255, 255, 0.432);
-  --shadow-soft: 0 10px 30px rgba(28, 28, 28, 0.105);
-  --shadow-soft-I: 1px 2px 4px 0px #00000047;
-  --outline-I: rgba(198, 198, 198, 0.903);
+  --fund-0: var(--accent-primary);
+  --fund-1: #929A83;
+  --fund-2: #9B8578;
+  --fund-3: #8B8FA3;
+  --fund-4: #B5A18A;
+  --fund-free: #77736A;
 
-  --individual-detail-focus: var(--bg-main);
-
-
-  /* Radius */
   --radius-lg: 18px;
   --radius-md: 14px;
   --radius-sm: 6px;
-
-  /* links  */
-  --link-color: #8ab4ff;
-
-  --slider-hover: #d1be3e;
-}
-.clear-detail-btn {
-    filter: invert(50%);
 }

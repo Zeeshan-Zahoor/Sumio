@@ -3,8 +3,8 @@
     "short_name": "Sumio",
     "start_url": "./index.html",
     "display": "standalone",
-    "background_color": "#fbefd5",
-    "theme_color": "#fbefd5",
+    "background_color": "#F7F4ED",
+    "theme_color": "#F7F4ED",
     "orientation": "portrait",
     "icons": [
         {

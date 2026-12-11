@@ -39,7 +39,7 @@
 .cross {
     border-radius: 100%;
     margin: -8px;
-    fill: var(--text-muted-I);
+    fill: var(--danger-ink);
 }
 
 .sub-detail-total {
@@ -62,7 +62,7 @@
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    background: #00AA00;
+    background: var(--positive-surface);
     border-radius: 20px;
     corner-shape: squircle;
     padding: 3px;
@@ -79,7 +79,7 @@
     align-items: center;
 }
 .clear-credit-detail-btn svg {
-    fill: var(--bg-modal-btns-cancel);
+    fill: var(--danger-ink);
 }
 
 .spend-detail-span {
@@ -100,7 +100,7 @@
     transition: transform 0.12s ease-in, margin 0.12s ease-in;
 }
 .remark-span:focus {
-    outline: 1px solid var(--text-muted);
+    outline: 1px solid var(--accent-primary);
     border-radius: 3px;
     margin: 3px;
     padding: 0 3px;
@@ -109,7 +109,7 @@
     transition: transform 0.12s ease-in, margin 0.12s ease-in;
 }
 .amount-span:focus {
-    outline: 1px solid var(--text-muted);
+    outline: 1px solid var(--accent-primary);
     border-radius: 3px;
     transform: scale(1.23);
     margin: 3px;
@@ -132,7 +132,7 @@
 }
 
 .credit-detail-span {
-    color: white;
+    color: var(--positive-ink);
     text-align: start;
     font-size: 0.7rem;
     font-weight: 500;
@@ -140,11 +140,11 @@
 }
 
 .sub-detail-title:focus {
-    outline: none;
+    outline: 2px solid var(--accent-primary);
     border: none;
 }
 
 #modal-expense-name:focus {
-    outline: none;
+    outline: 2px solid var(--accent-primary);
     border: none;
 }

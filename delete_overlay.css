@@ -47,7 +47,7 @@
 
 .btn-cancel-delete-entry {
   background: transparent;
-  border: 1px solid var(--border-soft);
+  border: 1px solid var(--border-input);
   padding: 0.45rem 0.8rem;
   border-radius: 8px;
   color: var(--text-primary);
@@ -58,7 +58,7 @@
   border: none;
   padding: 0.45rem 0.8rem;
   border-radius: 8px;
-  color: white;
+  color: var(--text-on-accent);
   font-weight: 500;
 }
 

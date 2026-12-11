@@ -69,12 +69,13 @@
     cursor: pointer;
 }
 
+.drawer-item:hover,
 .drawer-item:focus {
     background: var(--slider-hover);
 }
 
 .drawer-item.danger {
-    color: #ff6b6b;
+    color: var(--danger-ink);
 }
 
 .drawer-item-theme {
@@ -102,9 +103,17 @@
 
 }
 
-.theme:focus {
-    background-color: var(--accent-primary);
-    color: var(--text-primary-inverted);
+.theme:hover,
+.theme:focus,
+[data-theme="dark"] #dark,
+[data-theme="ivory"] #ivory {
+    background-color: var(--accent-muted);
+    color: var(--accent-ink);
+}
+
+.theme:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: -2px;
 }
 
 .export-btn {
