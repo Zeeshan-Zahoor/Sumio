@@ -16,55 +16,38 @@ Sumio sits in the middle — structured, flexible, and calm to use.
 
 ---
 
-## 🚀 Features
+## Features
 
-- 📊 **Partition-based expense tracking**
-  - Organize money into sections (Scholarship, Personal, etc.)
-  - Allocate and track balances independently
+- **Overview** shows the wallet balance, money distributed across partitions,
+  un-sectioned funds, available amounts, and recorded spends and credits.
+- **Analytics** includes trends, category breakdowns, period comparisons, the
+  spending calendar, and rule-based insights. Select chart points, calendar
+  days, or insights to inspect the corresponding saved records.
+- **History** combines timestamped and undated spends and credits. Search by
+  remark or category and filter by period, type, and category. Open an entry
+  to see it in its expense.
+- **Expense tracking** organizes each partition into expenses and sub-details.
+  Add funds, allocate or reallocate them, and record, edit, or delete entries.
+- **Settings** switches between Dark and Ivory, exports JSON backups, and
+  previews backup files before restoring. Restoration replaces the saved
+  financial records, so export a backup first if you want to keep both copies.
 
-- 🧾 **Detailed expense breakdown**
-  - Expenses → Sub-details → Individual entries
-  - Clear visibility of where money goes
+## Architecture and tests
 
-- 📴 **Offline-first (PWA)**
-  - Works fully offline
-  - Installable on mobile like a native app
+Sumio runs in the browser with vanilla HTML, CSS, and JavaScript. It has no
+backend, account system, or runtime package dependencies. `finance.js` reads
+current financial balances. `analytics.js`, `date-ranges.js`, and
+`spending-analytics.js` project saved entries and share filter and aggregation
+logic with the view modules. `backup.js` validates backups and journals writes.
+`financial-coordination.js` manages snapshot fingerprints and recovery under a
+shared Web Lock. `app-shell.js` handles overlay focus, navigation visibility,
+and viewport changes. `pwa-setup.js` handles service-worker readiness.
 
-- 🎨 **Multiple themes**
-  - Dark theme (default)
-  - Ivory theme (premium, soft look)
-  - Theme persists across sessions
+Use Node.js 24 to run the same unit and regression tests as CI.
 
-- 🔄 **Export / Import data**
-  - Backup and restore your data using JSON
-
-- ⚡ **Smooth & responsive UI**
-  - Optimized for mobile usage
-  - Minimal animations for clarity
-
----
-
-## 🖼️ Screenshots
-
-![Dashboard](./screenshots/dashboard-dark.jpeg)
-![Expense Details](./screenshots/expense-details.jpeg)
-![Ivory Theme](./screenshots/dashboard-ivory.jpeg)
-
-## 🛠️ Tech Stack
-
-Sumio is built entirely with **core web technologies**, without relying on any frameworks or libraries.
-
-- **HTML**
-- **CSS**
-  - CSS Variables for dynamic theming (Dark / Ivory)
-- **Vanilla JavaScript**
-- **LocalStorage** (for persistent data)
-- **Service Workers** (offline-first support)
-- **PWA APIs**
-
-> No frameworks.  
-> No libraries.  
-> Everything built from scratch.
+```sh
+node --test --test-isolation=none
+```
 
 ## Spending calendar and insights
 
@@ -140,51 +123,48 @@ isolates the corresponding arc when colours repeat.
 
 ---
 
-## 📦 Installation
+## Installation and offline use
 
-### 🌐 Web
-You can use Sumio directly in your browser:
+1. Open [Sumio](https://sumio.netlify.app/) in a current browser over HTTPS.
+2. On the first visit, stay online while Sumio prepares offline saving. The
+   setup notice clears automatically when the service worker controls the page
+   and the financial checkpoint and recovery checks succeed.
+3. Use the browser’s **Install** or **Add to Home Screen** command when
+   available. Overview, Analytics, and History are available from the bottom
+   navigation in the browser and installed app.
+4. If setup does not complete, follow the notice and use **Retry setup** when
+   offered. Check the connection, allow site storage, and close any older
+   Sumio tabs and installed windows.
 
-👉 **https://sumio.netlify.app**
+After setup, the service worker serves the app offline from its versioned
+cache. When a newer worker is waiting, Settings shows **Update ready**.
+Finish any edits and close every Sumio tab and installed window before
+reopening. The new cache activates once the older clients are gone.
+Updating keeps the browser’s financial storage intact.
 
----
+## Data, privacy, and compatibility
 
-### 📱 PWA (Mobile App Experience)
+Financial data stays in LocalStorage on the current browser profile and
+origin. There is no cloud sync or tracking. Clearing site data can delete
+local records, so keep exported JSON backups somewhere separate. Backup
+previews show the wallet balance, record counts, and date coverage. JSON
+backups from older versions remain supported.
 
-1. Open the app in your mobile browser  
-2. Tap **Install** (or *Add to Home Screen*)  
-3. Use Sumio like a native app — offline supported  
+Saving and restoration require a secure context (HTTPS or localhost),
+Web Locks, IndexedDB, Web Crypto, and a compatible service worker.
+IndexedDB holds independent snapshot fingerprints for cross-tab checks.
+LocalStorage holds the financial records and a temporary recovery journal,
+which requires extra free storage during a write. If a write is interrupted,
+Sumio checks the journal under the same lock before completing or undoing it.
+If storage or a browser capability is unavailable, follow the read-only or
+recovery notice. Export remains available from Settings when a consistent copy
+can be read. If another tab changes the records, Sumio may reload the stale
+view and ask you to retry.
 
----
-
-## 🔐 Data & Privacy
-
-Your privacy is a core principle of Sumio.
-
-- All data is stored **locally on your device**
-- No servers
-- No accounts
-- No tracking
-- No analytics
-
-> Your data stays with you — always.
-
-Saving changes and restoring backups require a secure context (HTTPS or
-localhost), Web Locks, IndexedDB, and the current Sumio service worker. If these
-are unavailable, Sumio opens in read-only mode. Current Chromium and Firefox
-browsers and Safari 15.4 or later support Web Locks. IndexedDB stores snapshot
-fingerprints for cross-tab checks. Financial records and the temporary recovery
-journal are stored in LocalStorage. The journal requires extra storage while a
-change is being saved.
-
-A fresh install can briefly show the read-only notice while the service worker
-prepares its offline cache. Reload after installation to enable saving.
-Phase 7 will review this startup message and moving the view tabs to bottom
-navigation.
-
-During an upgrade, close all Sumio tabs and installed windows so the updated
-service worker can take control. If another tab saves a change while yours is
-open, Sumio may reload your tab and ask you to retry against the latest records.
+Analytics describe recorded activity. Some older entries have no usable
+timestamp and appear only in scopes that include undated entries. Current
+balances and recorded activity answer different questions. Entries can be
+edited or deleted, and some activity may never have been recorded.
 
 ---
 

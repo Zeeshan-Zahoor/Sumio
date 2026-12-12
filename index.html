@@ -6,8 +6,13 @@
 
     <script>
         (function () {
-            const theme = localStorage.getItem("theme") || "dark";
-            document.documentElement.setAttribute("data-theme", theme);
+            let theme = "dark";
+            try {
+                if (localStorage.getItem("theme") === "ivory") theme = "ivory";
+            } catch {
+                // Use the default palette when browser storage is unavailable.
+            }
+            document.documentElement.dataset.theme = theme;
 
             const meta_theme = document.querySelector('meta[name="theme-color"]');
             if (meta_theme) {
@@ -28,7 +33,7 @@
     <link rel="apple-touch-icon" href="icons/icon-192.png">
 
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 
     <title>Sumio - Expense Tracker</title>
     <link rel="stylesheet" href="theme-ivory.css">
@@ -54,26 +59,21 @@
     <link rel="stylesheet" href="toast.css">
     <link rel="stylesheet" href="about.css">
     <link rel="stylesheet" href="add_from_partition_modal.css">
-    <link rel="stylesheet" href="update_progress.css">
     <link rel="stylesheet" href="backup.css">
     <link rel="stylesheet" href="overview.css">
     <link rel="stylesheet" href="history.css">
     <link rel="stylesheet" href="analytics.css">
     <link rel="stylesheet" href="insights.css">
+    <link rel="stylesheet" href="app-shell.css">
 
 </head>
 
-<body>
+<body data-financial-state="setting-up">
     <header>
         <div class="logo-name">
             <img id="icon" src="small_sigma_3.png" alt="">
             <h3 id="hero">Sumio</h3>
         </div>
-        <nav class="view-nav" aria-label="Main navigation">
-            <a href="#overview" aria-current="page">Overview</a>
-            <a href="#history">History</a>
-            <a href="#analytics">Analytics</a>
-        </nav>
         <div class="navbar">
             <button id="install-btn" class="hide">Install App</button>
 
@@ -86,7 +86,7 @@
                     </svg>
                 </div>
                 <div class="verticle-line"></div>
-                <button type="button" class="hamburger" aria-label="Open menu">
+                <button type="button" class="hamburger" aria-label="Open settings" aria-controls="settings-drawer" aria-expanded="false">
                     <svg xmlns="http://www.w3.org/2000/svg" class="menu" height="28px" viewBox="0 -960 960 960"
                         width="32px" fill="currentColor">
                         <path
@@ -97,8 +97,13 @@
 
         </div>
     </header>
-    <main id="overview" class="container overview-page">
-        <h1 tabindex="-1">Financial overview</h1>
+    <div id="setup-panel" class="setup-panel">
+        <p id="setup-status" role="status">Setting up Sumio for safe, offline saving…</p>
+        <button type="button" id="retry-setup" hidden>Retry setup</button>
+    </div>
+    <p id="setup-complete" class="visually-hidden" role="status"></p>
+    <main id="overview" class="container overview-page" aria-labelledby="overview-title">
+        <h1 id="overview-title" tabindex="-1">Financial overview</h1>
         <div class="overview-grid">
             <section class="overview-panel wallet-panel" aria-labelledby="wallet-title">
                 <h2 id="wallet-title">Available balance</h2>
@@ -367,9 +372,24 @@
     </main>
 
 
-    <div class="edit-amount-modal hide">
+    <nav class="view-nav" aria-label="Main navigation">
+        <a href="#overview" aria-current="page">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M3.5 9h17m-6 5h3"/></svg>
+            Overview
+        </a>
+        <a href="#analytics">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v15h16M8 14l4-5 4 2 4-6"/><path d="M16.5 5H20v3.5"/></svg>
+            Analytics
+        </a>
+        <a href="#history">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h-3v14h14V5h-3M8 10h8m-8 4h8"/><rect x="8" y="3" width="8" height="4" rx="1.5"/></svg>
+            History
+        </a>
+    </nav>
+
+    <div class="edit-amount-modal hide" aria-label="Edit wallet balance" data-overlay data-dismiss=".cancel-btn">
         <div class="edit-amount-window">
-            <input type="number" name="amount" id="entered-amount">
+            <input type="number" name="amount" id="entered-amount" aria-label="Wallet balance">
             <div class="edit-amount-window-btns">
                 <button class="enter-btn">Enter</button>
                 <button class="cancel-btn">Cancel</button>
@@ -378,11 +398,11 @@
     </div>
 
     <!-- add amount modal  -->
-    <div class="add-modal hide">
+    <div class="add-modal hide" aria-label="Add funds" data-overlay data-dismiss="#cancel-add-btn">
 
         <div class="add-modal-inner">
             <h3>Add Money</h3>
-            <input type="number" id="adding-amount" placeholder="Enter amount">
+            <input type="number" id="adding-amount" aria-label="Amount to add" placeholder="Enter amount">
 
             <div class="add-modal-btns">
                 <button class="enter-add-btn" id="enter-add-btn">Add</button>
@@ -393,11 +413,11 @@
 
 
     <!-- Add-Partition Model  -->
-    <div id="partition-modal" class="partition hide">
+    <div id="partition-modal" class="partition hide" aria-label="Add partition" data-overlay data-dismiss="#cancel-partition-btn">
         <div class="partition-content">
             <h3>Add New Section</h3>
-            <input type="text" id="partition-input-name" placeholder="Enter partition name" />
-            <input type="number" id="partition-input-amount" placeholder="Allocate amount" />
+            <input type="text" id="partition-input-name" aria-label="Partition name" placeholder="Enter partition name" />
+            <input type="number" id="partition-input-amount" aria-label="Partition allocation" placeholder="Allocate amount" />
             <div class="partition-modal-btns">
                 <button id="save-partition-btn" class="save-partition-btn">Save</button>
                 <button id="cancel-partition-btn" class="cancel-partition-btn">Cancel</button>
@@ -406,11 +426,11 @@
     </div>
 
     <!-- Add Expense Modal -->
-    <div id="expense-modal" class="modal hide">
+    <div id="expense-modal" class="modal hide" aria-label="Add expense" data-overlay data-dismiss="#cancel-expense-btn">
         <div class="modal-content">
             <h3>Add New Expense</h3>
-            <input type="text" id="expense-input" placeholder="Enter expense name" />
-            <input type="number" id="expense-input-amount" placeholder="Allocate Amount" />
+            <input type="text" id="expense-input" aria-label="Expense name" placeholder="Enter expense name" />
+            <input type="number" id="expense-input-amount" aria-label="Expense allocation" placeholder="Allocate Amount" />
             <div class="expense-modal-btns">
                 <button id="save-expense-btn">Save</button>
                 <button id="cancel-expense-btn">Cancel</button>
@@ -421,10 +441,10 @@
 
     <!-- Notepad Modal Structure -->
     <!-- Expense Details Modal -->
-    <div id="modal-content-pad" class="modal-content-pad hide">
-        <div class="allocations" role="button">
+    <div id="modal-content-pad" class="modal-content-pad hide" aria-label="Expense details" data-overlay data-dismiss="#close-modal-btn">
+        <div class="allocations">
             <div class="modal-expense-name">
-                <h3 id="modal-expense-name" contenteditable="true">Expence Name</h3>
+                <h3 id="modal-expense-name" contenteditable="false">Expense name</h3>
                 <button class="add-from-partition">
                     <svg xmlns="http://www.w3.org/2000/svg" height="16px" viewBox="0 -960 960 960" width="16px"
                         class="add-from-partition-btn-plus" fill="currentColor">
@@ -472,19 +492,19 @@
             </div>
         </div>
         <div id="details-box">
-            <div class="add-sub-detail-btn">
+            <button type="button" class="add-sub-detail-btn" aria-label="Add sub-detail">
                 <svg xmlns="http://www.w3.org/2000/svg" class="add-sub-detail-btn-plus" height="24px"
                     viewBox="0 -960 960 960" width="24px" fill="currentColor">
                     <path d="M440-120v-320H120v-80h320v-320h80v320h320v80H520v320h-80Z" />
                 </svg>
-            </div>
+            </button>
 
             <!-- add money from partition modal  -->
-            <div class="add-from-partition-modal-outer hide">
+            <div class="add-from-partition-modal-outer hide" aria-label="Move funds to expense" data-overlay data-dismiss="#cancel-add-from-section">
                 <div class="add-from-partition-inner">
                     <h4>Add money from section balance</h4>
                     <span id="modal-unassigned">Unassigned Balance: 2000</span>
-                    <input type="number" id="add-from-section-input" placeholder="Add amount">
+                    <input type="number" id="add-from-section-input" aria-label="Amount to move" placeholder="Add amount">
                     <div class="add-from-partition-actions">
                         <button id="add-from-section" class="add-from-section-btns add-from-section">Add</button>
                         <button id="cancel-add-from-section"
@@ -495,10 +515,10 @@
 
 
             <!-- add sub detail modal  -->
-            <div class="add-sub-detail-modal hide">
+            <div class="add-sub-detail-modal hide" aria-label="Add sub-detail" data-overlay data-dismiss="#cancel-sub-detail-name-btn">
 
                 <div class="add-sub-detail-modal-inner">
-                    <input type="text" id="input-sub-detail-name" placeholder="Enter sub-detail name">
+                    <input type="text" id="input-sub-detail-name" aria-label="Sub-detail name" placeholder="Enter sub-detail name">
 
                     <div class="add-sub-detail-modal-btns">
                         <button id="enter-sub-detail-name-btn">Enter</button>
@@ -517,11 +537,11 @@
 
 
     <!-- spend modal -->
-    <div class="spend-modal hide">
+    <div class="spend-modal hide" aria-label="Record spending" data-overlay data-dismiss="#cancel-spend-btn">
 
         <div class="spend-modal-inner">
-            <input type="number" id="spending-amount" placeholder="Amount Spending">
-            <input type="text" name="remark" id="remark" placeholder="Remarks">
+            <input type="number" id="spending-amount" aria-label="Spend amount" placeholder="Amount Spending">
+            <input type="text" name="remark" id="remark" aria-label="Spend remark" placeholder="Remarks">
 
             <div class="spend-modal-btns">
                 <button id="enter-spend-btn">Enter</button>
@@ -531,11 +551,11 @@
     </div>
 
     <!-- credit modal -->
-    <div class="credit-modal hide">
+    <div class="credit-modal hide" aria-label="Record credit" data-overlay data-dismiss="#cancel-credit-btn">
 
         <div class="credit-modal-inner">
             <h3>Credit to this Expense</h3>
-            <input type="number" id="crediting-amount" placeholder="Amount crediting">
+            <input type="number" id="crediting-amount" aria-label="Credit amount" placeholder="Amount crediting">
 
             <div class="credit-modal-btns">
                 <button id="enter-credit-btn">Enter</button>
@@ -546,7 +566,7 @@
 
 
     <!-- deletion confirmation modal  -->
-    <div class="confirm-overlay hide">
+    <div class="confirm-overlay hide" aria-label="Confirm deletion" data-overlay data-dismiss=".btn-cancel">
         <div class="confirm-modal">
             <div class="confirm-icon">⚠️</div>
 
@@ -565,7 +585,7 @@
 
 
     <!-- delete individual expense warning modal  -->
-    <div class="delete-overlay hide">
+    <div class="delete-overlay hide" aria-label="Delete entry" data-overlay data-dismiss=".btn-cancel-delete-entry">
         <div class="delete-modal">
             <h4>Delete entry?</h4>
 
@@ -606,41 +626,14 @@
         </div>
     </dialog>
 
-    <!-- update pop up  -->
-    <div id="update-banner" class="update-banner-outer hide">
-        <div class="update-banner">
-            <span><strong>New version available</strong></span>
-            <span id="updated-news"><strong>What's new: <br>  </strong>1.Functional bug fixes.</span>
-            <button id="update-btn">Update</button>
-        </div>
-    </div>
-
-    <!-- update progress-bar (dummy)  -->
-    <div class="update-progress-outer hide">
-        <div id="update-progress" class="update-container ">
-            <h2>UPDATING...</h2>
-
-            <div class="progress-wrapper">
-                <div id="progress-bar">
-                </div>
-                <div class="progress-text">
-                    <span id="progress-text">0%</span>
-                </div>
-            </div>
-
-        </div>
-    </div>
-
-
-
     <!-- slide bar (drawer)  -->
     <div class="drawer-overlay hide"></div>
 
     <!-- Sidebar Drawer -->
-    <aside class="drawer">
+    <aside class="drawer" id="settings-drawer" aria-label="Settings" data-overlay data-dismiss=".drawer-cross-btn" inert>
         <div class="drawer-top">
             <h3 class="drawer-title">Sumio</h3>
-            <div class="drawer-cross-btn">
+            <button type="button" class="drawer-cross-btn" aria-label="Close settings">
                 <svg width="30px" height="30px" viewBox="0 -0.5 25 25" fill="none" xmlns="http://www.w3.org/2000/svg">
                     <g id="SVGRepo_bgCarrier" stroke-width="0"></g>
                     <g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round"></g>
@@ -650,16 +643,20 @@
                             fill="currentColor"></path>
                     </g>
                 </svg>
-            </div>
+            </button>
         </div>
 
+        <div id="update-note" class="update-note" hidden>
+            <strong>Update ready</strong>
+            <p>Finish any edits, then close all Sumio tabs and installed windows. Reopen Sumio to use the new version.</p>
+        </div>
 
         <div class="drawer-item drawer-item-theme">
-            <button class="drawer-item" id="theme-btn">🌗 Theme </button>
+            <button class="drawer-item" id="theme-btn" aria-controls="theme-choices" aria-expanded="false">🌗 Theme </button>
         </div>
-        <div class="theme-box">
-            <buttton class="theme" id="dark" tabindex="0">🌑 Dark</buttton>
-            <buttton class="theme" id="ivory" tabindex="0">🍂 Ivory</buttton>
+        <div class="theme-box" id="theme-choices" inert>
+            <button type="button" class="theme" id="dark">🌑 Dark</button>
+            <button type="button" class="theme" id="ivory">🍂 Ivory</button>
         </div>
 
 
@@ -673,7 +670,7 @@
     </aside>
 
     <!-- app reset warning modal   -->
-    <div class="reset-overlay hide">
+    <div class="reset-overlay hide" aria-label="Reset all data" data-overlay data-dismiss=".btn-cancel">
         <div class="reset-modal">
             <h3>⚠️ Reset all data?</h3>
 
@@ -693,16 +690,16 @@
     </div>
 
     <!-- toasts for performed actions  -->
-    <div id="toast" class="toast">
+    <div id="toast" class="toast" role="status" aria-atomic="true">
         <span id="toast-text"></span>
     </div>
 
 
     <!-- about section  -->
-    <div class="about-modal hide">
+    <div class="about-modal hide" aria-label="About Sumio" data-overlay data-dismiss=".about-close">
         <div class="about-card">
 
-            <div class="about-close">✕</div>
+            <button type="button" class="about-close" aria-label="Close About">✕</button>
 
             <h2 class="app-name">Sumio</h2>
             <p class="app-tagline">
@@ -750,23 +747,9 @@
         </div>
     </div>
 
-    <footer>
-        Made with ❤️ by Zeeshan
-    </footer>
-
     <script type="module" src="script.js"></script>
 
 
-    <!-- register service worker  -->
-    <script>
-        if ("serviceWorker" in navigator) {
-            window.addEventListener("load", () => {
-                navigator.serviceWorker.register("./service-worker.js")
-                    .then(() => console.log("Service Worker registered"))
-                    .catch(err => console.error("SW registration failed", err));
-            });
-        }
-    </script>
 
 </body>
 

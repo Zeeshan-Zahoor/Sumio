@@ -1,4 +1,4 @@
-const CACHE_NAME = "sumio-dev-v5.7.0";
+const CACHE_NAME = "sumio-dev-v5.8.0";
 
 self.addEventListener("message", (event) => {
   if (event.data === "sumio:financial-lock-v1") {
@@ -35,15 +35,17 @@ const STATIC_ASSETS = [
   "./initial_messages.css",
   "./theme-dark.css",
   "./theme-ivory.css",
-  "./update_progress.css", 
   "./backup.css",
   "./overview.css",
   "./history.css",
   "./analytics.css",
   "./insights.css",
+  "./app-shell.css",
 
   // JS
   "./script.js",
+  "./app-shell.js",
+  "./pwa-setup.js",
   "./finance.js",
   "./analytics.js",
   "./overview.js",
@@ -74,7 +76,7 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(cache => cache.addAll(STATIC_ASSETS))
   );
-  // ❗ DO NOT skipWaiting (user controls update)
+  // Wait for older clients to close before activating this cache.
 });
 
 /* ================= ACTIVATE ================= */

@@ -33,6 +33,9 @@ import {
     saveCoordinatedSnapshot
 } from "./financial-coordination.js";
 
+import { prepareFinancialWorker, watchWaitingWorker } from "./pwa-setup.js";
+import { manageAppShell } from "./app-shell.js";
+
 console.log("Let's Write Some JavaScript");
 
 // DOM Elements that are global/static
@@ -43,6 +46,7 @@ const analyticsPage = document.getElementById("analytics");
 const views = { "#overview": overviewPage, "#history": historyPage, "#analytics": analyticsPage };
 const currentView = () => Object.values(views).find(view => !view.hidden) ?? overviewPage;
 const viewNav = document.querySelector(".view-nav");
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const enteredAmountInput = document.getElementById("entered-amount");
 const partitionContainer = document.getElementsByClassName("partition-container")[0]; // this is the wrapper that holds partition cards
 const addPartitionBtn = document.getElementById("add-partition-btn");
@@ -68,7 +72,7 @@ const cancelSubDetailName = document.getElementById('cancel-sub-detail-name-btn'
 
 
 window.addEventListener("offline", () => {
-    showToast("You’re offline. Changes will still be saved.", "info");
+    showToast(canWriteFinancialRecords() ? "You’re offline. Changes will still be saved." : "You’re offline.", "info");
 });
 
 window.addEventListener("online", () => {
@@ -92,7 +96,6 @@ let financialCheckpoint;
 let activePartitionIndex = null;
 let activeExpenseIndex = null;
 
-let appTheme;
 
 // Amounts may come from number inputs or contenteditable text that has been
 // formatted with Indian-style commas. Keep all numeric validation consistent.
@@ -101,50 +104,82 @@ const hasAmount = (value) => String(value ?? "").trim() !== "";
 const isValidAmount = (amount) => Number.isFinite(amount) && amount >= 0;
 const restoreNoticeKey = "sumio.restoreNotice";
 const financialNoticeKey = "sumio.financialNotice";
-const readOnlyMessage = "Saving is unavailable. Open Sumio in a supported browser and close any older Sumio tabs.";
+const setupMessages = {
+    "setting-up": "Setting up Sumio for safe, offline saving…",
+    unsupported: "Read-only mode. Use a current browser that supports secure local storage and Web Locks. You can export saved records from Settings.",
+    "registration-failed": "Offline setup couldn’t finish. Check your connection and allow site storage, then retry.",
+    "waiting-for-worker": "Sumio is still waiting for offline setup. Check your connection, close other Sumio windows and retry.",
+    "incompatible-worker": "Read-only mode. Close all Sumio tabs and installed windows, then reopen Sumio to finish updating.",
+    "checkpoint-unavailable": "Read-only mode. Allow site storage in your browser, then retry. You can export saved records from Settings.",
+    recovery: "Sumio needs to verify your saved records before you can make changes."
+};
+const financialActions = [
+    ".add-amount-icon", ".edit-amount-btn", "#add-partition-btn", ".add-expense-btn", ".delete-btn",
+    ".delete-expense-btn", ".add-from-partition", ".add-sub-detail-btn", ".spend-btn", ".credit-btn",
+    ".clear-detail-btn", ".clear-credit-detail-btn", ".delete-sub-detail-btn", "#reset-btn"
+].join(",");
+const readOnlyMessage = "Saving is unavailable. Check the setup message for help.";
+let setupStatus = "setting-up";
+let setupRunning = false;
 
-// The new worker waits for older controlled clients to close before activation.
-// A page opened during the update must prove which worker controls it.
-async function verifyFinancialController() {
-    const workers = navigator.serviceWorker;
-    if (!workers || !navigator.locks) return;
-    if (!workers.controller) {
-        await new Promise(resolve => {
-            const controllerChanged = () => {
-                clearTimeout(timer);
-                resolve();
-            };
-            const timer = setTimeout(() => {
-                workers.removeEventListener("controllerchange", controllerChanged);
-                resolve();
-            }, 3000);
-            workers.addEventListener("controllerchange", controllerChanged, { once: true });
-        });
+function syncFinancialActions(root = document) {
+    const available = setupStatus === "ready" && canWriteFinancialRecords() && Boolean(loadedFinancialSnapshot);
+    for (const action of root.querySelectorAll(financialActions)) {
+        if (available) action.removeAttribute("aria-disabled");
+        else action.setAttribute("aria-disabled", "true");
     }
-    const controller = workers.controller;
-    if (!controller) return;
-    const supported = await new Promise(resolve => {
-        const { port1, port2 } = new MessageChannel();
-        const finish = allowed => {
-            clearTimeout(timer);
-            port1.close();
-            resolve(allowed);
-        };
-        const timer = setTimeout(() => finish(false), 1000);
-        port1.onmessage = ({ data }) => finish(data === "sumio:financial-lock-v1");
-        controller.postMessage("sumio:financial-lock-v1", [port2]);
-    });
-    if (supported) financialController = controller;
 }
 
-const canWriteFinancialRecords = () => financialCheckpoint && financialController
-    && financialController === navigator.serviceWorker.controller;
+function setSetupStatus(status) {
+    setupStatus = status;
+    document.body.dataset.financialState = status;
+    document.getElementById("setup-status").textContent = setupMessages[status] ?? "";
+    document.getElementById("setup-panel").hidden = status === "ready";
+    document.getElementById("setup-complete").textContent = status === "ready" ? "Sumio is ready for offline saving." : "";
+    document.getElementById("retry-setup").hidden =
+        !["registration-failed", "waiting-for-worker", "checkpoint-unavailable"].includes(status);
+    syncFinancialActions();
+}
 
-function withFinancialWrite(action) {
+document.addEventListener("click", event => {
+    if (!event.target.closest?.(financialActions) ||
+        setupStatus === "ready" && canWriteFinancialRecords() && loadedFinancialSnapshot) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    showToast(setupMessages[setupStatus] ?? readOnlyMessage, "info", 4500);
+}, true);
+
+const canWriteFinancialRecords = () => financialCheckpoint && financialController
+    && financialController === navigator.serviceWorker?.controller;
+
+function withFinancialWrite(action, { recovery = false } = {}) {
     return withFinancialLock(navigator.locks, () => {
-        if (!canWriteFinancialRecords()) throw new BackupError(readOnlyMessage, "unsupported");
+        if (!canWriteFinancialRecords() || !(setupStatus === "ready" || recovery && setupStatus === "recovery")) {
+            throw new BackupError(setupMessages[setupStatus] ?? readOnlyMessage, "unsupported");
+        }
         return action();
     });
+}
+
+let workerRegistration;
+function registerWorker() {
+    if (!navigator.serviceWorker) return;
+    workerRegistration ??= navigator.serviceWorker.register("./service-worker.js").then(registration => {
+        watchWaitingWorker(navigator.serviceWorker, registration, waiting => {
+            const note = document.getElementById("update-note");
+            // Keep pending updates passive while edits or recovery are open.
+            note.hidden = !waiting;
+            hamburger.toggleAttribute("data-update-ready", waiting);
+            hamburger.setAttribute("aria-label", waiting ? "Open settings, update ready" : "Open settings");
+        });
+        return registration;
+    }).catch(error => {
+        workerRegistration = undefined;
+        throw error;
+    });
+    // The existing controller can work offline even if a registration update fails.
+    workerRegistration.catch(() => {});
+    return workerRegistration;
 }
 
 function reloadFinancialRecords(message) {
@@ -196,7 +231,7 @@ async function changeFinancialRecords(change, expected = loadedFinancialSnapshot
         });
     } catch (error) {
         if (error?.code === "unsupported") {
-            showToast(readOnlyMessage, "error", 6000);
+            showToast(error.message, "error", 6000);
             return;
         }
         reloadFinancialRecords(error?.code === "render" ? error.message : error?.code === "conflict"
@@ -215,23 +250,28 @@ const darkModeIcon = `<svg xmlns="http://www.w3.org/2000/svg" class="theme-icon"
                         d="M600-640 480-760l120-120 120 120-120 120Zm200 120-80-80 80-80 80 80-80 80ZM483-80q-84 0-157.5-32t-128-86.5Q143-253 111-326.5T79-484q0-146 93-257.5T409-880q-18 99 11 193.5T520-521q71 71 165.5 100T879-410q-26 144-138 237T483-80Zm0-80q88 0 163-44t118-121q-86-8-163-43.5T463-465q-61-61-97-138t-43-163q-77 43-120.5 118.5T159-484q0 135 94.5 229.5T483-160Zm-20-305Z" />
                 </svg>`;
 
-// Load data on page load
-window.onload = async () => {
-    appTheme = localStorage.getItem("theme") || "dark";
-    document.getElementById("theme-icon").innerHTML =
-        appTheme === "ivory" ? lightModeIcon : darkModeIcon;
-
+// Recovery and the checkpoint are completed under the same lock used by all writes.
+async function initializeFinancialView() {
+    if (setupRunning || setupStatus === "ready") return;
+    setupRunning = true;
+    setSetupStatus("setting-up");
     let recovery;
+    let status;
     try {
-        await verifyFinancialController();
-        if (financialController && window.indexedDB && window.crypto?.subtle) {
+        const registration = registerWorker();
+        const canPrepare = Boolean(navigator.locks && window.indexedDB && window.crypto?.subtle);
+        const prepared = await prepareFinancialWorker(navigator.serviceWorker, canPrepare, registration);
+        status = prepared.status;
+        financialController = prepared.controller;
+        if (financialController) {
             try {
-                financialCheckpoint = await openFinancialCheckpoint(window.indexedDB);
+                financialCheckpoint ??= await openFinancialCheckpoint(window.indexedDB);
             } catch {
-                // Without an independent checkpoint, the app stays read-only.
+                status = "checkpoint-unavailable";
             }
         }
         const load = async () => {
+            loadedFinancialSnapshot = undefined;
             if (canWriteFinancialRecords()) {
                 recovery = await recoverFinancialView(localStorage, financialCheckpoint);
                 if (["none", "completed", "reverted"].includes(recovery.status)) {
@@ -246,13 +286,19 @@ window.onload = async () => {
         if (navigator.locks) await withFinancialLock(navigator.locks, load);
         else await load(); // Read-only on browsers without Web Locks.
     } catch {
+        loadedFinancialSnapshot = undefined;
         recovery = { status: "pending" };
     }
+    setupRunning = false;
+    if (["waiting-for-worker", "registration-failed"].includes(status) && navigator.serviceWorker?.controller) {
+        return initializeFinancialView();
+    }
     if (!loadedFinancialSnapshot) {
-        showRestoreRecovery(recovery);
+        setSetupStatus("recovery");
+        showRestoreRecovery(recovery, status);
         return;
     }
-
+    setSetupStatus(canWriteFinancialRecords() ? "ready" : status === "ready" ? "incompatible-worker" : status);
     const savedBalance = loadedFinancialSnapshot.totalBalance;
     if (savedBalance !== null) {
         totalBalance = parseFloat(savedBalance, 10);
@@ -322,6 +368,10 @@ window.onload = async () => {
     renderAllPartitions();
     showCurrentView();
     expenseTitle.contentEditable = String(Boolean(canWriteFinancialRecords()));
+    if (pendingBackup && backupDialog.open && canWriteFinancialRecords()) {
+        restoreButton.disabled = false;
+        backupMessage("status");
+    }
 
     let confirmed = false;
     let financialNotice;
@@ -342,10 +392,24 @@ window.onload = async () => {
         showToast("Backup restored successfully.", "success");
     } else if (recovery.status === "completed") {
         showToast("Your last financial change was saved.", "success");
-    } else if (!canWriteFinancialRecords()) {
-        showToast(readOnlyMessage, "info", 6000);
     }
-};
+}
+
+window.addEventListener("load", () => {
+    const appTheme = document.documentElement.dataset.theme;
+    document.getElementById("theme-icon").innerHTML =
+        appTheme === "ivory" ? lightModeIcon : darkModeIcon;
+    initializeFinancialView();
+}, { once: true });
+document.getElementById("retry-setup").addEventListener("click", initializeFinancialView);
+navigator.serviceWorker?.addEventListener("controllerchange", () => {
+    if (setupStatus === "waiting-for-worker" || setupStatus === "registration-failed") initializeFinancialView();
+    else if (setupStatus === "ready" && !canWriteFinancialRecords()) {
+        setSetupStatus("incompatible-worker");
+        document.querySelectorAll("[contenteditable='true']").forEach(element => { element.contentEditable = "false"; });
+        if (backupDialog.open) restoreButton.disabled = true;
+    }
+});
 
 // Show/hide partition modal
 function show_Add_Partition_Modal() {
@@ -423,7 +487,7 @@ document.querySelector(".add-modal")?.addEventListener("click", (e) => {
 
 })
 document.querySelector(".add-modal")?.addEventListener("keydown", (e) => {
-    if (e.target.closest(".enter-add-btn") || e.key == "Enter") {
+    if (e.key === "Enter" && !e.isComposing && e.target.matches("input")) {
         setTimeout(() => {
             addTotalAmount();
         }, 200);
@@ -612,6 +676,7 @@ const renderAllPartitions = () => {
     partitionContainer.replaceChildren();
     document.getElementById("overview-empty").hidden = partitions.length !== 0;
     partitions.forEach((partitionObj, i) => createPartitionCard(partitionObj, i));
+    syncFinancialActions(partitionContainer);
 };
 
 const renderOverview = () => renderFinancialOverview(overviewPage, totalBalance, partitions);
@@ -644,7 +709,7 @@ const addPartition = () => changeFinancialRecords(async commit => {
 });
 
 partitionModal.addEventListener("keydown", (e) => {
-    if (e.key == "Enter") {
+    if (e.key === "Enter" && !e.isComposing && e.target.matches("input")) {
         addPartition()
     }
 })
@@ -719,7 +784,7 @@ saveExpenseBtn.addEventListener("click", () => {
 });
 
 document.querySelector(".modal-content").addEventListener("keydown", (e) => {
-    if (e.key == "Enter") {
+    if (e.key === "Enter" && !e.isComposing && e.target.matches("input")) {
         saveExpense()
     }
 })
@@ -799,8 +864,6 @@ const openExpense = (expenseName, partitionIndex, expenseIndex, { focusEntry, re
 
     expenseReturnFocus = returnFocus;
     history.pushState({ modal: true }, "");
-    document.querySelector("body > header").inert = true;
-    currentView().inert = true;
     const target = focusEntry
         ? expenseDetails_Model.querySelector(`[data-sub-index="${focusEntry[0]}"] [data-spent-index="${focusEntry[1]}"]`)
         : null;
@@ -834,27 +897,33 @@ const updateExpenseTitle = () => changeFinancialRecords(async commit => {
 function closeExpense() {
     if (expenseClosing) return;
     expenseClosing = true;
+    // Browser Back closes the expense route, including any unfinished
+    // dialog opened from that expense. Use the existing cancellation paths.
+    const expenseDialogs = document.querySelectorAll(
+        "#modal-content-pad [data-overlay], .spend-modal, .credit-modal, .delete-overlay, .confirm-overlay"
+    );
+    for (const dialog of expenseDialogs) {
+        if (!dialog.classList.contains("hide")) dialog.querySelector(dialog.dataset.dismiss)?.click();
+    }
     expenseDetails_Model.style.transition = "transform 0.2s ease";
     expenseDetails_Model.style.transform = "translate(350%, -50%)";
     setTimeout(() => {
         expenseDetails_Model.classList.add("hide");
         expenseClosing = false;
         dashboardScroll.start();
-        document.querySelector("body > header").inert = false;
-        overviewPage.inert = false;
-        historyPage.inert = false;
-        analyticsPage.inert = false;
         renderAllPartitions();
         showCurrentView();
-        if (expenseReturnFocus && !historyPage.hidden) {
-            expenseReturnFocus();
-        } else if (!overviewPage.hidden) {
-            partitionContainer.querySelector(
-                `[data-partition-index="${activePartitionIndex}"] [data-expense-index="${activeExpenseIndex}"] .expense-details`
-            )?.focus({ preventScroll: true });
-        }
-        expenseReturnFocus = undefined;
-    }, 220);
+        queueMicrotask(() => {
+            if (expenseReturnFocus && !historyPage.hidden) {
+                expenseReturnFocus();
+            } else if (!overviewPage.hidden) {
+                partitionContainer.querySelector(
+                    `[data-partition-index="${activePartitionIndex}"] [data-expense-index="${activeExpenseIndex}"] .expense-details`
+                )?.focus({ preventScroll: true });
+            }
+            expenseReturnFocus = undefined;
+        });
+    }, reducedMotion.matches ? 0 : 220);
 }
 
 const historyView = createHistoryView(historyPage, {
@@ -1014,13 +1083,19 @@ const loadProgressionBars = () => {
 
         const spent = Number(ring.dataset.spent);
         const total = Number(ring.dataset.total);
-        const percent = Math.min((spent / total) * 100, 100);
+        const progress = total > 0 ? Math.min(spent / total, 1) : 0;
 
         const radius = 30;
         const circumference = 2 * Math.PI * radius;
 
         // Setup
         circle.style.strokeDasharray = `${circumference}`;
+        const offset = circumference * (1 - progress);
+        if (reducedMotion.matches) {
+            circle.style.strokeDashoffset = offset;
+            text.textContent = "₹" + Math.floor(spent).toLocaleString("en-IN");
+            return;
+        }
         circle.style.strokeDashoffset = circumference;
         text.textContent = "0";
 
@@ -1028,7 +1103,6 @@ const loadProgressionBars = () => {
         void circle.offsetWidth;
 
         // Start animation
-        const offset = circumference - (percent / 100) * circumference;
         circle.style.strokeDashoffset = offset;
 
         // Animate counter
@@ -1086,7 +1160,7 @@ document.querySelector(".detail").addEventListener("click", (e) => {
     }
 });
 
-const deleteSVG = `<svg class="clear-detail-btn" width="22px" height="64px" viewBox="0 0 1024 1024" class="icon" version="1.1" xmlns="http://www.w3.org/2000/svg" fill="currentColor"><g id="SVGRepo_bgCarrier" stroke-width="0"></g><g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round"></g><g id="SVGRepo_iconCarrier"><path d="M667.8 362.1H304V830c0 28.2 23 51 51.3 51h312.4c28.4 0 51.4-22.8 51.4-51V362.2h-51.3z" fill="none"></path><path d="M750.3 295.2c0-8.9-7.6-16.1-17-16.1H289.9c-9.4 0-17 7.2-17 16.1v50.9c0 8.9 7.6 16.1 17 16.1h443.4c9.4 0 17-7.2 17-16.1v-50.9z" fill="none"></path><path d="M733.3 258.3H626.6V196c0-11.5-9.3-20.8-20.8-20.8H419.1c-11.5 0-20.8 9.3-20.8 20.8v62.3H289.9c-20.8 0-37.7 16.5-37.7 36.8V346c0 18.1 13.5 33.1 31.1 36.2V830c0 39.6 32.3 71.8 72.1 71.8h312.4c39.8 0 72.1-32.2 72.1-71.8V382.2c17.7-3.1 31.1-18.1 31.1-36.2v-50.9c0.1-20.2-16.9-36.8-37.7-36.8z m-293.5-41.5h145.3v41.5H439.8v-41.5z m-146.2 83.1H729.5v41.5H293.6v-41.5z m404.8 530.2c0 16.7-13.7 30.3-30.6 30.3H355.4c-16.9 0-30.6-13.6-30.6-30.3V382.9h373.6v447.2z" fill="currentColor"></path><path d="M511.6 798.9c11.5 0 20.8-9.3 20.8-20.8V466.8c0-11.5-9.3-20.8-20.8-20.8s-20.8 9.3-20.8 20.8v311.4c0 11.4 9.3 20.7 20.8 20.7zM407.8 798.9c11.5 0 20.8-9.3 20.8-20.8V466.8c0-11.5-9.3-20.8-20.8-20.8s-20.8 9.3-20.8 20.8v311.4c0.1 11.4 9.4 20.7 20.8 20.7zM615.4 799.6c11.5 0 20.8-9.3 20.8-20.8V467.4c0-11.5-9.3-20.8-20.8-20.8s-20.8 9.3-20.8 20.8v311.4c0 11.5 9.3 20.8 20.8 20.8z" fill="currentColor"></path></g></svg>`
+const deleteSVG = `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" fill="currentColor"><g id="SVGRepo_bgCarrier" stroke-width="0"></g><g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round"></g><g id="SVGRepo_iconCarrier"><path d="M667.8 362.1H304V830c0 28.2 23 51 51.3 51h312.4c28.4 0 51.4-22.8 51.4-51V362.2h-51.3z" fill="none"></path><path d="M750.3 295.2c0-8.9-7.6-16.1-17-16.1H289.9c-9.4 0-17 7.2-17 16.1v50.9c0 8.9 7.6 16.1 17 16.1h443.4c9.4 0 17-7.2 17-16.1v-50.9z" fill="none"></path><path d="M733.3 258.3H626.6V196c0-11.5-9.3-20.8-20.8-20.8H419.1c-11.5 0-20.8 9.3-20.8 20.8v62.3H289.9c-20.8 0-37.7 16.5-37.7 36.8V346c0 18.1 13.5 33.1 31.1 36.2V830c0 39.6 32.3 71.8 72.1 71.8h312.4c39.8 0 72.1-32.2 72.1-71.8V382.2c17.7-3.1 31.1-18.1 31.1-36.2v-50.9c0.1-20.2-16.9-36.8-37.7-36.8z m-293.5-41.5h145.3v41.5H439.8v-41.5z m-146.2 83.1H729.5v41.5H293.6v-41.5z m404.8 530.2c0 16.7-13.7 30.3-30.6 30.3H355.4c-16.9 0-30.6-13.6-30.6-30.3V382.9h373.6v447.2z" fill="currentColor"></path><path d="M511.6 798.9c11.5 0 20.8-9.3 20.8-20.8V466.8c0-11.5-9.3-20.8-20.8-20.8s-20.8 9.3-20.8 20.8v311.4c0 11.4 9.3 20.7 20.8 20.7zM407.8 798.9c11.5 0 20.8-9.3 20.8-20.8V466.8c0-11.5-9.3-20.8-20.8-20.8s-20.8 9.3-20.8 20.8v311.4c0.1 11.4 9.4 20.7 20.8 20.7zM615.4 799.6c11.5 0 20.8-9.3 20.8-20.8V467.4c0-11.5-9.3-20.8-20.8-20.8s-20.8 9.3-20.8 20.8v311.4c0 11.5 9.3 20.8 20.8 20.8z" fill="currentColor"></path></g></svg>`
 
 
 function renderSpendTimestamp(createdAt) {
@@ -1114,7 +1188,7 @@ function renderSpendEntry(listContainer, entry, index) {
                 <span class="spend-detail-span remark-parentheses-close">)</span>
                 ${renderSpendTimestamp(entry.createdAt)}
             </div>
-            ${deleteSVG}
+            <button type="button" class="clear-detail-btn" aria-label="Delete spend">${deleteSVG}</button>
         </div>
         <div class="line"></div>`);
 }
@@ -1183,7 +1257,7 @@ document.getElementById("enter-spend-btn").addEventListener("click", () => {
 });
 
 document.querySelector(".spend-modal-inner").addEventListener("keydown", (e) => {
-    if (e.key == "Enter") {
+    if (e.key === "Enter" && !e.isComposing && e.target.matches("input")) {
         addExpenseEntry();
     }
 })
@@ -1243,9 +1317,9 @@ const addCreditAmount = () => changeFinancialRecords(async commit => {
     listContainer.insertAdjacentHTML(
         "beforeend", `<div class="individual-credit-detail" data-spent-index = "${(subDetail.subDetailList.length) - 1}">
                         <span class="credit-detail-span"> ₹${creditedAmount.toLocaleString('en-IN')} <br> ${escapeHTML(creditRemark)}</span>
-                        <div class="clear-credit-detail-btn">
+                        <button type="button" class="clear-credit-detail-btn" aria-label="Delete credit">
                             <svg xmlns="http://www.w3.org/2000/svg"  height="20px" viewBox="0 -960 960 960" width="20px" fill="currentColor"><path d="m336-280-56-56 144-144-144-143 56-56 144 144 143-144 56 56-144 143 144 144-56 56-143-144-144 144Z"/></svg>
-                        </div>
+                        </button>
                     </div>`
     );
 
@@ -1323,7 +1397,7 @@ document.getElementById("enter-credit-btn").addEventListener("click", () => {
     addCreditAmount();
 })
 document.querySelector(".credit-modal-inner").addEventListener("keydown", (e) => {
-    if (e.key == "Enter") {
+    if (e.key === "Enter" && !e.isComposing && e.target.matches("input")) {
         addCreditAmount();
     }
 })
@@ -1361,8 +1435,7 @@ document.querySelector(".add-from-partition-modal-outer").addEventListener("clic
     }
 })
 document.querySelector(".add-from-partition-modal-outer").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-        console.log("Enter Clicked")
+    if (e.key === "Enter" && !e.isComposing && e.target.matches("input")) {
         addFromPartitionBalance();
         document.querySelector(".add-from-partition-modal-outer").classList.add("hide");
     }
@@ -1475,7 +1548,7 @@ const createSubExpense = (subDetailObject, subDetailIndex, container) => {
         <div class="sub-details" data-sub-index="${subDetailIndex}">
             <div class="sub-detail-name">
                 <h4 contenteditable="${Boolean(canWriteFinancialRecords())}" class="sub-detail-title">${escapeHTML(subDetailObject.subDetailName)}</h4>
-                ${svg}
+                <button type="button" class="delete-sub-detail-btn" aria-label="Delete sub-detail">${svg}</button>
             </div>
             <div class="sub-detail-list"></div>
             <h5 class="sub-detail-total">
@@ -1504,9 +1577,9 @@ const createSubExpense = (subDetailObject, subDetailIndex, container) => {
             listContainer.insertAdjacentHTML(
                 "beforeend", `<div class="individual-credit-detail" data-spent-index = "${idx++}">
                         <span class="credit-detail-span"> ₹${(expenseEntry.amount).toLocaleString('en-IN')} <br> ${escapeHTML(expenseEntry.remark)}</span>
-                        <div class="clear-credit-detail-btn">
+                        <button type="button" class="clear-credit-detail-btn" aria-label="Delete credit">
                             <svg xmlns="http://www.w3.org/2000/svg"  height="20px" viewBox="0 -960 960 960" width="20px" fill="currentColor"><path d="m336-280-56-56 144-144-144-143 56-56 144 144 143-144 56 56-144 143 144 144-56 56-143-144-144 144Z"/></svg>
-                        </div>
+                        </button>
                     </div> `
 
             )
@@ -1638,6 +1711,7 @@ const renderAllExpenseDetails = () => {
 
 
     loadProgressionBars()
+    syncFinancialActions(expenseDetails_Model);
 };
 
 
@@ -1719,8 +1793,8 @@ document.querySelector(".detail").addEventListener("click", (e) => {
 
 // delete sub-details
 document.querySelector(".detail").addEventListener("click", async (e) => {
-    if (e.target.closest(".cross")) {
-        const subDetail = e.target.parentElement.parentElement;
+    if (e.target.closest(".delete-sub-detail-btn")) {
+        const subDetail = e.target.closest("[data-sub-index]");
         const subIndex = Number(subDetail.dataset.subIndex);
         const storedSubDetail = partitions[activePartitionIndex]
             ?.expenses[activeExpenseIndex]
@@ -1792,55 +1866,6 @@ document.getElementById("install-btn").addEventListener("click", async () => {
 
 
 
-//update version pop up
-const newVersion = "v5.3.6";
-
-const storedVersion = localStorage.getItem("currentVersion") || newVersion;
-
-if (storedVersion !== newVersion) {
-    document.getElementById("update-banner")?.classList.remove("hide");
-}
-
-document.getElementById("update-btn")?.addEventListener("click", () => {
-    document.getElementById("update-banner")?.classList.add("hide");
-    document.querySelector(".update-progress-outer").classList.remove("hide");
-
-    const bar = document.getElementById("progress-bar");
-    const text = document.getElementById("progress-text");
-    let progress = 0;
-
-    const interval = setInterval(() => {
-        progress += Math.random() * 10 + 3;
-        progress = Math.min(progress, 100);
-
-        bar.style.width = progress + "%";
-        text.textContent = `${Math.round(progress)}%`;
-
-        if (progress >= 100) {
-            clearInterval(interval);
-
-            text.textContent = "100%";
-
-            localStorage.setItem("currentVersion", newVersion);
-            localStorage.setItem("showUpdateToast", "true");
-            document.getElementById("update-banner")?.classList.add("hide");
-            setTimeout(() => {
-                window.location.reload(true);
-            }, 500);
-        }
-    }, 300);
-});
-
-// toast after reload
-if (localStorage.getItem("showUpdateToast")) {
-    localStorage.removeItem("showUpdateToast");
-    setTimeout(() => {
-        showToast("Updated Successfully!", "success");
-    }, 200);
-}
-
-
-
 //slide bar (drawer)
 const drawerOverlay = document.querySelector(".drawer-overlay");
 const drawer = document.querySelector(".drawer");
@@ -1851,16 +1876,20 @@ function openDrawer() {
     drawerOverlay.classList.remove("hide");
     drawer.classList.remove("close");
     drawer.classList.add("open");
+    hamburger.setAttribute("aria-expanded", "true");
     dashboardScroll.stop();
 }
 
 function closeDrawer() {
-    drawer.classList.remove("add");
+    drawer.classList.remove("open");
     drawer.classList.add("close");
+    hamburger.setAttribute("aria-expanded", "false");
     drawerOverlay.classList.add("hide");
     dashboardScroll.start();
     if (document.querySelector(".theme-box").classList.contains("open")) {
-        document.querySelector(".theme-box").classList.remove("open");
+        themeBox.classList.remove("open");
+        themeBox.inert = true;
+        themeBtn.setAttribute("aria-expanded", "false");
     }
 }
 
@@ -1945,8 +1974,8 @@ async function reviewBackup(file) {
         backupMessage("notice", notice.join(" "));
         backupElement("summary").hidden = false;
         pendingBackup = { data, before };
-        restoreButton.disabled = !canWriteFinancialRecords();
-        if (restoreButton.disabled) backupMessage("status", readOnlyMessage);
+        restoreButton.disabled = setupStatus !== "ready" || !canWriteFinancialRecords();
+        if (restoreButton.disabled) backupMessage("status", setupMessages[setupStatus] ?? readOnlyMessage);
     } catch (error) {
         if (backupDialog.open && request === reviewRequest) {
             backupMessage("error", error.code === "invalid" ? error.message : "The selected backup could not be read.");
@@ -2006,12 +2035,12 @@ restoreButton.addEventListener("click", async () => {
     }
 });
 
-function showRestoreRecovery(recovery) {
+function showRestoreRecovery(recovery, setupFailure) {
     restoreRecovery = recovery;
     backupElement("title").textContent = "Restore recovery";
     if (recovery.status === "unsupported") backupElement("export").hidden = true;
     const messages = {
-        unsupported: readOnlyMessage,
+        unsupported: setupMessages[setupFailure] ?? readOnlyMessage,
         conflict: recovery.canKeep
             ? "The saved records differ from the interrupted change. Export a copy before choosing to keep the saved records."
             : "Sumio could not verify the saved records. Close other Sumio tabs and retry recovery.",
@@ -2023,7 +2052,7 @@ function showRestoreRecovery(recovery) {
     backupElement("original").hidden = !recovery.original;
     backupElement("retry").hidden = false;
     backupElement("keep").hidden = !recovery.canKeep;
-    backupDialog.showModal();
+    if (!backupDialog.open) backupDialog.showModal();
 }
 
 backupElement("retry").addEventListener("click", () => window.location.reload());
@@ -2037,7 +2066,7 @@ backupElement("original").addEventListener("click", () => {
 });
 backupElement("keep").addEventListener("click", async () => {
     try {
-        await withFinancialWrite(() => keepFinancialSnapshot(localStorage, financialCheckpoint, restoreRecovery));
+        await withFinancialWrite(() => keepFinancialSnapshot(localStorage, financialCheckpoint, restoreRecovery), { recovery: true });
         window.location.reload();
     } catch {
         backupMessage("error", "The recovery state could not be cleared. Reload to check it again.");
@@ -2078,25 +2107,15 @@ let toastTimeout;
 
 function showToast(message, type = "info", duration = 2000) {
     const toast = document.getElementById("toast");
-
-    toast.className = `toast ${type}`;
-    toast.innerHTML = `<span id="toast-text">${message}</span>`;
-    toast.classList.remove("hide");
-
-    requestAnimationFrame(() => {
-        toast.classList.add("show");
-    })
-
-    //auto hide
+    const text = document.getElementById("toast-text");
     clearTimeout(toastTimeout);
+    toast.className = `toast ${type} show`;
+    text.textContent = message;
     toastTimeout = setTimeout(() => {
         toast.classList.remove("show");
-        setTimeout(() => {
-            toast.classList.add("hide");
-        }, 300)
-    }, duration)
+        text.textContent = "";
+    }, duration);
 }
-
 
 //about section
 const aboutModal = document.querySelector(".about-modal");
@@ -2121,42 +2140,28 @@ aboutModal.addEventListener("click", (e) => {
 
 
 //theme change functionality
-const drawerItem = document.querySelector(".drawer-item-theme");
 const themeBox = document.querySelector(".theme-box");
 const themeBtn = document.getElementById("theme-btn");
 
-drawerItem?.addEventListener("click", () => {
-    drawerItem.classList.toggle("active");
-    if (themeBox.classList.contains("open")) {
-        themeBox.classList.remove("open");
-        setTimeout(() => {
-            themeBtn.style.borderRadius = "8px";
-        }, 180);
-
-    } else {
-        themeBox.classList.add("open");
-        themeBtn.style.borderBottomLeftRadius = "0px";
-        themeBtn.style.borderBottomRightRadius = "0px";
-    }
+themeBtn.addEventListener("click", () => {
+    const expanded = themeBox.classList.toggle("open");
+    themeBox.inert = !expanded;
+    themeBtn.setAttribute("aria-expanded", String(expanded));
 });
 
 
-document.getElementById("dark").addEventListener("click", () => {
-    appTheme = "dark";
-    document.documentElement.setAttribute("data-theme", appTheme);
-    localStorage.setItem("theme", appTheme);
-    document.getElementById("theme-icon").innerHTML = darkModeIcon;
+for (const theme of ["dark", "ivory"]) {
+    document.getElementById(theme).addEventListener("click", () => {
+        document.documentElement.dataset.theme = theme;
+        document.getElementById("theme-icon").innerHTML = theme === "ivory" ? lightModeIcon : darkModeIcon;
+        document.getElementById("theme-color-meta").content = theme === "ivory" ? "#F7F4ED" : "#141413";
+        try {
+            localStorage.setItem("theme", theme);
+        } catch {
+            showToast("The browser couldn’t save your theme preference.", "info");
+        }
+    });
+}
 
-    document.getElementById("theme-color-meta").setAttribute('content', '#141413');
-});
-
-document.getElementById("ivory").addEventListener("click", () => {
-    appTheme = "ivory";
-    document.documentElement.setAttribute("data-theme", appTheme);
-    localStorage.setItem("theme", appTheme);
-    document.getElementById("theme-icon").innerHTML = lightModeIcon;
-
-    document.getElementById("theme-color-meta").setAttribute('content', '#F7F4ED');
-});
-
-
+manageAppShell();
+syncFinancialActions();
