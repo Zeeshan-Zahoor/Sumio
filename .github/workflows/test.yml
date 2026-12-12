@@ -33,6 +33,9 @@ jobs:
           node --check analytics-view.js
           node --check spending-analytics.js
           node --check charts.js
+          node --check heatmap.js
+          node --check insights.js
+          node --check insights-view.js
           node --check date-ranges.js
           node --check backup.js
           node --check financial-coordination.js

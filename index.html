@@ -59,6 +59,7 @@
     <link rel="stylesheet" href="overview.css">
     <link rel="stylesheet" href="history.css">
     <link rel="stylesheet" href="analytics.css">
+    <link rel="stylesheet" href="insights.css">
 
 </head>
 
@@ -316,6 +317,50 @@
                     <div class="analytics-section-head"><div><h2 id="analytics-comparison-title">Period comparison</h2><p id="analytics-comparison-caption"></p></div></div>
                     <dl id="analytics-comparison-values" class="analytics-comparison-values" hidden></dl>
                     <p id="analytics-comparison-note" class="analytics-coverage"></p>
+                </section>
+            </div>
+            <div class="analytics-observations">
+                <section class="analytics-card spending-calendar" aria-labelledby="calendar-title">
+                    <div class="analytics-section-head">
+                        <div><h2 id="calendar-title">Spending calendar</h2><p>Local dates · Intensity scales to this month’s peak</p></div>
+                        <button type="button" id="calendar-today" class="analytics-control">Current month</button>
+                    </div>
+                    <div class="calendar-toolbar">
+                        <button type="button" id="calendar-previous" class="analytics-control" aria-label="Previous calendar month">‹</button>
+                        <h3 id="calendar-month" aria-live="polite"></h3>
+                        <button type="button" id="calendar-next" class="analytics-control" aria-label="Next calendar month">›</button>
+                    </div>
+                    <div id="calendar-weekdays" class="calendar-weekdays" aria-hidden="true"></div>
+                    <div id="calendar-days" class="calendar-days" role="group" aria-labelledby="calendar-month"></div>
+                    <div class="calendar-key">
+                        <p>· Zero recorded spending <span>– Future</span> <span>× Outside period</span></p>
+                        <ul id="calendar-legend" aria-label="Recorded spending intensity"></ul>
+                    </div>
+                    <p id="calendar-empty" class="analytics-empty" hidden></p>
+                    <p id="calendar-no-spend" class="analytics-coverage" hidden>No positive spending recorded in the dates shown.</p>
+                    <div id="calendar-selection" class="calendar-selection" hidden>
+                        <div aria-live="polite" aria-atomic="true">
+                            <h3 id="calendar-date"></h3>
+                            <p id="calendar-count"></p>
+                            <dl>
+                                <div><dt>Recorded spending</dt><dd id="calendar-spending"></dd><dd id="calendar-spends"></dd></div>
+                                <div><dt>Recorded credits</dt><dd id="calendar-credits"></dd><dd id="calendar-credit-count"></dd></div>
+                            </dl>
+                        </div>
+                        <button type="button" id="calendar-history" class="analytics-control">Day in History <span aria-hidden="true">↗</span></button>
+                    </div>
+                </section>
+                <section id="financial-insights" class="analytics-card financial-insights" aria-labelledby="insights-title">
+                    <h2 id="insights-title">Financial insights</h2>
+                    <h3>Recorded activity</h3>
+                    <p class="analytics-coverage">Observations reflect saved records in the selected scope.</p>
+                    <p id="insights-empty" class="analytics-empty">There is too little recorded activity here to identify a spending pattern.</p>
+                    <ul id="insights-spending" class="insights-list"></ul>
+                    <section id="insights-current" aria-labelledby="insights-current-title" hidden>
+                        <h3 id="insights-current-title">Current partition balances</h3>
+                        <p class="analytics-coverage">Based on current allocations across all partitions.</p>
+                        <ul class="insights-list"></ul>
+                    </section>
                 </section>
             </div>
         </div>

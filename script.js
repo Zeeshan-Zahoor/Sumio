@@ -865,7 +865,8 @@ const historyView = createHistoryView(historyPage, {
 const analyticsView = createAnalyticsView(analyticsPage, {
     getRecords: () => ({ partitions, snapshot: loadedFinancialSnapshot }),
     openHistory: openAnalyticsHistory,
-    withCurrentScope: withCurrentAnalyticsScope
+    withCurrentScope: withCurrentAnalyticsScope,
+    openPartition: openAnalyticsPartition
 });
 
 let analyticsReturn;
@@ -884,13 +885,13 @@ function showCurrentView(focusHeading = false) {
         if (view === analyticsPage) analyticsView.refresh();
     }
     if (focusHeading) {
-        if (view === analyticsPage && activeView === historyPage && analyticsReturn) {
+        if (view === analyticsPage && analyticsReturn?.from === activeView) {
             const { scroll, focus } = analyticsReturn;
-            analyticsReturn = undefined;
             (focus?.isConnected ? focus : view.querySelector("h1")).focus({ preventScroll: true });
             view.scrollTop = scroll;
         } else view.querySelector("h1").focus({ preventScroll: true });
     }
+    if (view === analyticsPage) analyticsReturn = undefined;
     activeView = view;
 }
 
@@ -918,11 +919,25 @@ function openAnalyticsHistory(filters, snapshot) {
     const focus = document.activeElement;
     const scroll = analyticsPage.scrollTop;
     return withCurrentAnalyticsScope(filters, snapshot, () => {
-        analyticsReturn = { focus, scroll };
+        analyticsReturn = { focus, scroll, from: historyPage };
         historyView.applyFilters(filters, snapshot);
         history.pushState(null, "", "#history");
         showCurrentView(true);
         historyPage.scrollTop = 0;
+    });
+}
+
+function openAnalyticsPartition(key, snapshot) {
+    const focus = document.activeElement;
+    const scroll = analyticsPage.scrollTop;
+    return withCurrentAnalyticsScope({ partition: key }, snapshot, () => {
+        const card = partitionContainer.querySelector(`[data-partition-index="${key}"]`);
+        if (!card) return;
+        analyticsReturn = { focus, scroll, from: overviewPage };
+        history.pushState(null, "", "#overview");
+        showCurrentView(false);
+        card.scrollIntoView({ block: "start", behavior: "instant" });
+        card.querySelector(".add-expense-btn")?.focus({ preventScroll: true });
     });
 }
 

@@ -2,6 +2,8 @@ import { projectTransactions } from "./analytics.js";
 import { renderSpendingRing, renderTrendChart } from "./charts.js";
 import { getDateRange, shiftDays, startOfLocalDay, toLocalDateInput } from "./date-ranges.js";
 import { categoryLevels, createHistoryIndex, formatAmount, getCategoryLabels, getHistoryCategories, resolveHistoryPath } from "./history.js";
+import { createSpendingCalendar, renderFinancialInsights } from "./insights-view.js";
+import { selectFinancialInsights } from "./insights.js";
 import { selectSpendingAnalytics } from "./spending-analytics.js";
 
 const dates = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -18,9 +20,10 @@ const scopeKeys = key => Object.fromEntries(
 const spendCount = value => `${count.format(value)} ${value === 1 ? "spend" : "spends"}`;
 const initialLimit = 5;
 
-export function createAnalyticsView(root, { getRecords, openHistory, withCurrentScope }) {
+export function createAnalyticsView(root, { getRecords, openHistory, withCurrentScope, openPartition }) {
     const el = id => root.querySelector("#analytics-" + id);
     const form = el("filters");
+    const calendar = createSpendingCalendar(root.querySelector(".spending-calendar"));
     const input = name => form.elements.namedItem(name);
     const period = input("period");
     const nowDate = toLocalDateInput(Date.now());
@@ -334,6 +337,14 @@ export function createAnalyticsView(root, { getRecords, openHistory, withCurrent
         renderTrend(result, drill);
         renderBreakdown(result, drill, selectScope);
         renderComparison(result.comparison);
+        calendar.refresh({ index, range: result.range, categories, now, drill,
+            scopeKey: JSON.stringify([filters.period, result.range, categories]) });
+        renderFinancialInsights(root.querySelector("#financial-insights"), selectFinancialInsights(result, partitions), {
+            categoryName: key => Object.entries(scopeKeys(key)).map(([level, path]) => labels[level].get(path)).join(" › "),
+            categoryDrill: key => drill({ ...scopeKeys(key), type: "spend" }),
+            drill,
+            openPartition: key => { if (isCurrent()) openPartition(key, snapshot); }
+        });
     }
 
     form.addEventListener("submit", event => event.preventDefault());
