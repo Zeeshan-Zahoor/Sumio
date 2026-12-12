@@ -110,6 +110,7 @@ export function selectSpendingAnalytics(index, filters = {}, now = new Date()) {
     const datedRows = filtered.filter(({ instant }) => Number.isFinite(instant) && instant < tomorrow);
     const byDay = datedSpendingByDay(datedRows);
     let highestDay = null;
+    let mostActiveDay = null;
     let chartRange = range;
     let first = Infinity;
     let last = -Infinity;
@@ -117,8 +118,12 @@ export function selectSpendingAnalytics(index, filters = {}, now = new Date()) {
         first = Math.min(first, day);
         last = Math.max(last, day);
         const amount = summarizeTransactions(entries).totalRecordedSpending;
+        const daily = { start: day, end: shiftDays(day, 1), amount, count: entries.length };
         if (!highestDay || amount > highestDay.amount || (amount === highestDay.amount && day < highestDay.start)) {
-            highestDay = { start: day, end: shiftDays(day, 1), amount, count: entries.length };
+            highestDay = daily;
+        }
+        if (!mostActiveDay || daily.count > mostActiveDay.count || (daily.count === mostActiveDay.count && day < mostActiveDay.start)) {
+            mostActiveDay = daily;
         }
     }
     if (period === "all" && highestDay) chartRange = { start: first, end: shiftDays(last, 1) };
@@ -134,7 +139,7 @@ export function selectSpendingAnalytics(index, filters = {}, now = new Date()) {
         breakdownRemainder: topKeys => summarizeTransactions(transactions(filtered.filter(({ transaction }) =>
             transaction.type === "spend" && !topKeys.has(transaction[level].key)))).totalRecordedSpending,
         trend: spendingTrend(chartRange, byDay, aggregation),
-        highestDay,
+        highestDay, mostActiveDay,
         recordedDays: byDay.size,
         elapsedDays,
         daysWithoutRecords: elapsedDays === null ? null : elapsedDays - byDay.size,

@@ -66,6 +66,45 @@ Sumio is built entirely with **core web technologies**, without relying on any f
 > No libraries.  
 > Everything built from scratch.
 
+## Spending calendar and insights
+
+The Monday-start calendar uses device-local dates, the selected Analytics
+period, and category filters. Shading and bar markers use four monetary bands
+based on the highest recorded daily spend among the dates shown. The legend
+updates with the month and filters. A day opens matching spends and credits in
+History. Future days and days outside the selected period have distinct markers.
+Undated records stay outside the calendar and may appear in all-recorded totals.
+
+Spending insights appear in this priority order:
+
+1. **Leading category** shows the highest positive category total and its share.
+   Concentration is flagged at 60% or more when multiple categories contribute.
+2. **Period comparison** shows both date ranges and the difference when both
+   contain dated activity and recorded spending changed. A zero prior spending
+   total has no percentage change.
+3. **Frequency** requires seven elapsed days and spends on three distinct dates.
+   It shows days with and without spend records and recorded spending per elapsed
+   day. A busiest day is shown when it has at least two recorded spends.
+4. **Highest-spending day** requires spends on at least three distinct dates and
+   a positive daily peak. Day ties use the earliest local date.
+5. **Largest recorded spend** requires at least two spends and a positive largest
+   amount.
+
+At most five observations are shown, including up to two **current partition
+balances** ranked by utilization. These use the current saved allocations across
+all partitions. Valid positive allocations are flagged at 80% utilization or
+higher, and zero remaining is fully utilized. Zero allocations and inconsistent
+partition balances are skipped. Unassigned funds appear when supported by the
+saved amounts.
+
+Calendar and insight totals reflect saved transactions. A date with zero
+recorded spending can still have credits or activity that was never recorded.
+Sparse periods may have few observations. Eligibility and priority determine
+which insights appear, and drill-downs are revalidated against the current
+snapshot.
+
+---
+
 ## Obsidian & Champagne themes
 
 The Dark and Ivory palettes live in [theme-dark.css](theme-dark.css) and
@@ -137,6 +176,11 @@ browsers and Safari 15.4 or later support Web Locks. IndexedDB stores snapshot
 fingerprints for cross-tab checks. Financial records and the temporary recovery
 journal are stored in LocalStorage. The journal requires extra storage while a
 change is being saved.
+
+A fresh install can briefly show the read-only notice while the service worker
+prepares its offline cache. Reload after installation to enable saving.
+Phase 7 will review this startup message and moving the view tabs to bottom
+navigation.
 
 During an upgrade, close all Sumio tabs and installed windows so the updated
 service worker can take control. If another tab saves a change while yours is
