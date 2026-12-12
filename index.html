@@ -48,8 +48,6 @@
     <link rel="stylesheet" href="partition_modal.css">
     <link rel="stylesheet" href="partition_card.css">
     <link rel="stylesheet" href="expense_container.css">
-    <link rel="stylesheet" href="progress_circle.css">
-    <link rel="stylesheet" href="details.css">
     <link rel="stylesheet" href="add_subdetail_modal.css">
     <link rel="stylesheet" href="delete_confirmation.css">
     <link rel="stylesheet" href="delete_overlay.css">
@@ -439,99 +437,65 @@
     </div>
 
 
-    <!-- Notepad Modal Structure -->
-    <!-- Expense Details Modal -->
+    <!-- Expense details -->
     <div id="modal-content-pad" class="modal-content-pad hide" aria-label="Expense details" data-overlay data-dismiss="#close-modal-btn">
-        <div class="allocations">
-            <div class="modal-expense-name">
-                <h3 id="modal-expense-name" contenteditable="false">Expense name</h3>
-                <button class="add-from-partition">
-                    <svg xmlns="http://www.w3.org/2000/svg" height="16px" viewBox="0 -960 960 960" width="16px"
-                        class="add-from-partition-btn-plus" fill="currentColor">
-                        <path
-                            d="M549-120 280-400v-80h140q53 0 91.5-34.5T558-600H240v-80h306q-17-35-50.5-57.5T420-760H240v-80h480v80H590q14 17 25 37t17 43h88v80h-81q-8 85-70 142.5T420-400h-29l269 280H549Z" />
-                    </svg>
-                    add more
-                </button>
+        <div class="expense-detail-header">
+            <button type="button" id="close-modal-btn" aria-label="Back"><span aria-hidden="true">←</span></button>
+            <div class="expense-detail-heading">
+                <h2 id="modal-expense-name" contenteditable="false">Expense</h2>
+                <p>Expense details</p>
             </div>
-
-            <div class="boxes">
-                <div class="progress-container">
-                    <svg id="progress-ring-allocated" class="progress-ring" width="70" height="70" data-spent="10000"
-                        data-total="10000">
-
-                        <!-- Background ring -->
-                        <circle class="progress-ring__background" cx="35" cy="35" r="30" />
-
-                        <!-- Progress ring -->
-                        <circle class="progress-ring__circle" cx="35" cy="35" r="30"
-                            transform="rotate(-90 35 35)" />
-                    </svg>
-
-                    <div class="progress-text">0</div>
-                </div>
-                <span class="label">Allocated</span>
-            </div>
-
-            <div class="boxes">
-                <div class="progress-container">
-                    <svg id="progress-ring-remaining" class="progress-ring" width="70" height="70" data-spent="10"
-                        data-total="">
-
-                        <!-- Background ring -->
-                        <circle class="progress-ring__background" cx="35" cy="35" r="30" />
-
-                        <!-- Progress ring -->
-                        <circle class="progress-ring__circle" cx="35" cy="35" r="30"
-                            transform="rotate(-90 35 35)" />
-                    </svg>
-
-                    <div class="progress-text">0</div>
-                </div>
-                <span class="label">Remaining</span>
-            </div>
+            <button type="button" class="add-from-partition"><span aria-hidden="true">+</span> Add funds</button>
         </div>
         <div id="details-box">
-            <button type="button" class="add-sub-detail-btn" aria-label="Add sub-detail">
-                <svg xmlns="http://www.w3.org/2000/svg" class="add-sub-detail-btn-plus" height="24px"
-                    viewBox="0 -960 960 960" width="24px" fill="currentColor">
-                    <path d="M440-120v-320H120v-80h320v-320h80v320h320v80H520v320h-80Z" />
-                </svg>
-            </button>
-
-            <!-- add money from partition modal  -->
-            <div class="add-from-partition-modal-outer hide" aria-label="Move funds to expense" data-overlay data-dismiss="#cancel-add-from-section">
-                <div class="add-from-partition-inner">
-                    <h4>Add money from section balance</h4>
-                    <span id="modal-unassigned">Unassigned Balance: 2000</span>
-                    <input type="number" id="add-from-section-input" aria-label="Amount to move" placeholder="Add amount">
-                    <div class="add-from-partition-actions">
-                        <button id="add-from-section" class="add-from-section-btns add-from-section">Add</button>
-                        <button id="cancel-add-from-section"
-                            class="add-from-section-btns cancel-from-section">Cancel</button>
-                    </div>
+            <section class="expense-detail-summary" aria-label="Allocation summary">
+                <dl>
+                    <div><dt>Remaining balance</dt><dd id="expense-remaining"></dd></div>
+                </dl>
+                <div id="expense-allocation-progress" hidden>
+                    <progress id="expense-remaining-progress" max="100" aria-label="Remaining allocation"></progress>
                 </div>
+                <dl class="expense-detail-allocation">
+                    <div><dt>Allocated</dt><dd id="expense-allocated"></dd></div>
+                    <div><dt>Utilized allocation</dt><dd id="expense-utilized"></dd></div>
+                </dl>
+                <p id="expense-remaining-percent" hidden></p>
+            </section>
+            <div class="expense-category-bar">
+                <h3>Expense categories</h3>
+                <button type="button" class="add-sub-detail-btn"><span aria-hidden="true">+</span> Add category</button>
             </div>
-
-
-            <!-- add sub detail modal  -->
-            <div class="add-sub-detail-modal hide" aria-label="Add sub-detail" data-overlay data-dismiss="#cancel-sub-detail-name-btn">
-
-                <div class="add-sub-detail-modal-inner">
-                    <input type="text" id="input-sub-detail-name" aria-label="Sub-detail name" placeholder="Enter sub-detail name">
-
-                    <div class="add-sub-detail-modal-btns">
-                        <button id="enter-sub-detail-name-btn">Enter</button>
-                        <button id="cancel-sub-detail-name-btn">Cancel</button>
-                    </div>
-                </div>
-            </div>
-            <div class="detail">
-
-            </div>
-
+            <p class="expense-category-empty" hidden>No categories yet. Add one to record spending or credits.</p>
+            <div class="detail"></div>
+            <button type="button" id="expense-done-btn">Done</button>
         </div>
-        <button id="close-modal-btn">Close</button>
+        <!-- add money from partition modal  -->
+        <div class="add-from-partition-modal-outer hide" aria-label="Move funds to expense" data-overlay data-dismiss="#cancel-add-from-section">
+            <div class="add-from-partition-inner">
+                <h4>Add money from section balance</h4>
+                <span id="modal-unassigned">Unassigned Balance: 2000</span>
+                <input type="number" id="add-from-section-input" aria-label="Amount to move" placeholder="Add amount">
+                <div class="add-from-partition-actions">
+                    <button id="add-from-section" class="add-from-section-btns add-from-section">Add</button>
+                    <button id="cancel-add-from-section"
+                        class="add-from-section-btns cancel-from-section">Cancel</button>
+                </div>
+            </div>
+        </div>
+
+
+        <!-- add sub detail modal  -->
+        <div class="add-sub-detail-modal hide" aria-label="Add category" data-overlay data-dismiss="#cancel-sub-detail-name-btn">
+
+            <div class="add-sub-detail-modal-inner">
+                <input type="text" id="input-sub-detail-name" aria-label="Category name" placeholder="Enter category name">
+
+                <div class="add-sub-detail-modal-btns">
+                    <button id="enter-sub-detail-name-btn">Enter</button>
+                    <button id="cancel-sub-detail-name-btn">Cancel</button>
+                </div>
+            </div>
+        </div>
     </div>
 
 
