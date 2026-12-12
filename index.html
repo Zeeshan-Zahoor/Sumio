@@ -440,28 +440,34 @@
     <!-- Expense details -->
     <div id="modal-content-pad" class="modal-content-pad hide" aria-label="Expense details" data-overlay data-dismiss="#close-modal-btn">
         <div class="expense-detail-header">
-            <button type="button" id="close-modal-btn"><span aria-hidden="true">‹</span> Back</button>
-            <h2 id="modal-expense-name" contenteditable="false">Expense</h2>
-            <button type="button" class="add-from-partition">Add funds</button>
+            <button type="button" id="close-modal-btn" aria-label="Back"><span aria-hidden="true">←</span></button>
+            <div class="expense-detail-heading">
+                <h2 id="modal-expense-name" contenteditable="false">Expense</h2>
+                <p>Expense details</p>
+            </div>
+            <button type="button" class="add-from-partition"><span aria-hidden="true">+</span> Add funds</button>
         </div>
         <div id="details-box">
             <section class="expense-detail-summary" aria-label="Allocation summary">
                 <dl>
-                    <div class="expense-detail-remaining"><dt>Remaining balance</dt><dd id="expense-remaining"></dd></div>
-                    <div><dt>Allocated</dt><dd id="expense-allocated"></dd></div>
-                    <div><dt>Utilized</dt><dd id="expense-utilized"></dd></div>
+                    <div><dt>Remaining balance</dt><dd id="expense-remaining"></dd></div>
                 </dl>
                 <div id="expense-allocation-progress" hidden>
                     <progress id="expense-remaining-progress" max="100" aria-label="Remaining allocation"></progress>
-                    <span id="expense-remaining-percent"></span>
                 </div>
+                <dl class="expense-detail-allocation">
+                    <div><dt>Allocated</dt><dd id="expense-allocated"></dd></div>
+                    <div><dt>Utilized allocation</dt><dd id="expense-utilized"></dd></div>
+                </dl>
+                <p id="expense-remaining-percent" hidden></p>
             </section>
             <div class="expense-category-bar">
-                <h3>Categories</h3>
+                <h3>Expense categories</h3>
                 <button type="button" class="add-sub-detail-btn"><span aria-hidden="true">+</span> Add category</button>
             </div>
             <p class="expense-category-empty" hidden>No categories yet. Add one to record spending or credits.</p>
             <div class="detail"></div>
+            <button type="button" id="expense-done-btn">Done</button>
         </div>
         <!-- add money from partition modal  -->
         <div class="add-from-partition-modal-outer hide" aria-label="Move funds to expense" data-overlay data-dismiss="#cancel-add-from-section">

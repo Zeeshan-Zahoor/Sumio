@@ -1044,6 +1044,18 @@ const closeModalBtn = document.getElementById("close-modal-btn");
 if (closeModalBtn) {
     closeModalBtn.addEventListener("click", () => history.back());
 }
+document.getElementById("expense-done-btn").addEventListener("click", () => closeModalBtn.click());
+expenseDetailScroller.addEventListener("click", event => {
+    const actions = expenseDetailScroller.querySelector(".expense-category-actions[open]");
+    if (actions && !actions.contains(event.target)) actions.open = false;
+});
+expenseDetailScroller.addEventListener("keydown", event => {
+    const actions = expenseDetailScroller.querySelector(".expense-category-actions[open]");
+    if (event.key !== "Escape" || !actions) return;
+    event.preventDefault();
+    if (actions.contains(document.activeElement)) actions.querySelector("summary").focus();
+    actions.open = false;
+});
 
 function renderExpenseAllocation() {
     const expense = partitions[activePartitionIndex].expenses[activeExpenseIndex];
@@ -1052,6 +1064,8 @@ function renderExpenseAllocation() {
     document.getElementById("expense-remaining").textContent = formatOverviewAmount(remaining);
     document.getElementById("expense-utilized").textContent = formatOverviewAmount(utilized);
     document.getElementById("expense-allocation-progress").hidden = remainingPercent === null;
+    const caption = document.getElementById("expense-remaining-percent");
+    caption.hidden = remainingPercent === null;
     if (remainingPercent === null) return;
 
     const progress = document.getElementById("expense-remaining-progress");
@@ -1059,9 +1073,9 @@ function renderExpenseAllocation() {
     const percent = remainingPercent > 0 && remainingPercent < 0.1 ? "<0.1"
         : remainingPercent > 99.9 && remainingPercent < 100 ? ">99.9"
         : remainingPercent.toLocaleString("en-IN", { maximumFractionDigits: 1 });
-    const label = `${percent}% remaining`;
+    const label = `${percent}% of allocation remaining`;
     progress.setAttribute("aria-valuetext", label);
-    document.getElementById("expense-remaining-percent").textContent = label;
+    caption.textContent = label;
 }
 
 //globals
@@ -1092,14 +1106,16 @@ document.querySelector(".detail").addEventListener("click", event => {
 
 const deleteSVG = '<svg aria-hidden="true" class="cross" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg>';
 const disclosureSVG = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+const categoryActionsSVG = '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>';
 
 function renderExpenseTimestamp(createdAt) {
     const { timestamp } = readTransactionTimestamp(createdAt);
-    if (timestamp === null) return '<span class="spend-timestamp">Undated</span>';
+    if (timestamp === null) return '<span class="spend-timestamp">Date not recorded</span>';
     const date = new Date(timestamp);
 
     const day = date.toLocaleDateString("en-GB", {
-        day: "numeric", month: "short", year: "numeric"
+        day: "numeric", month: "short",
+        ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" })
     });
     const time = date.toLocaleTimeString("en-US", {
         hour: "numeric", minute: "2-digit", hour12: true
@@ -1113,6 +1129,7 @@ function renderExpenseEntry(listContainer, entry, index) {
     const editable = !credit && Boolean(canWriteFinancialRecords());
     listContainer.insertAdjacentHTML("beforeend", `
         <div class="expense-entry ${credit ? "individual-credit-detail" : "individual-detail"}" data-spent-index="${index}" tabindex="-1">
+            <span class="expense-entry-direction" aria-hidden="true">${credit ? "↙" : "↗"}</span>
             <div class="expense-entry-description">
                 <span ${credit ? "" : `class="remark-span" contenteditable="${editable}" aria-label="Spend remark"`}>${escapeHTML(entry.remark)}</span>
                 ${renderExpenseTimestamp(entry.createdAt)}
@@ -1436,7 +1453,7 @@ function syncCategoryDisclosure(card, category) {
 
 function updateCategoryHeading(card, category) {
     const count = category.subDetailList.length;
-    card.querySelector(".sub-detail-count").textContent = `${count} ${count === 1 ? "transaction" : "transactions"}`;
+    card.querySelector(".sub-detail-count").textContent = `${count} recorded ${count === 1 ? "entry" : "entries"}`;
     card.querySelector(".sub-detail-total").textContent = formatOverviewAmount(category.subDetailTotal);
 }
 
@@ -1447,17 +1464,20 @@ function createSubExpense(category, index, container) {
             <div class="sub-detail-name">
                 <div>
                     <h4 id="expense-category-title-${index}" contenteditable="${Boolean(canWriteFinancialRecords())}" class="sub-detail-title">${escapeHTML(category.subDetailName)}</h4>
-                    <strong class="sub-detail-total"></strong>
                     <span class="sub-detail-count"></span>
                 </div>
-                <button type="button" class="sub-detail-toggle" aria-label="Show or hide category transactions" aria-controls="${listId}">${disclosureSVG}</button>
-                <button type="button" class="delete-sub-detail-btn" aria-label="Delete category">${deleteSVG}</button>
+                <strong class="sub-detail-total"></strong>
+                <button type="button" class="sub-detail-toggle" aria-label="Show or hide category transactions" aria-describedby="expense-category-title-${index}" aria-controls="${listId}">${disclosureSVG}</button>
+                <details class="expense-category-actions" name="expense-category-actions">
+                    <summary aria-label="Category actions" aria-describedby="expense-category-title-${index}">${categoryActionsSVG}</summary>
+                    <button type="button" class="delete-sub-detail-btn">${deleteSVG} Delete category</button>
+                </details>
             </div>
+            <div id="${listId}" class="sub-detail-list"></div>
             <div class="sub-detail-btns">
                 <button type="button" class="spend-btn"><span aria-hidden="true">−</span> Spend</button>
                 <button type="button" class="credit-btn"><span aria-hidden="true">+</span> Credit</button>
             </div>
-            <div id="${listId}" class="sub-detail-list"></div>
         </section>`);
     const card = container.lastElementChild;
     categoryRecords.set(card, category);

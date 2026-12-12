@@ -1,4 +1,4 @@
-const CACHE_NAME = "sumio-dev-v5.8.1";
+const CACHE_NAME = "sumio-dev-v5.8.2";
 
 self.addEventListener("message", (event) => {
   if (event.data === "sumio:financial-lock-v1") {
