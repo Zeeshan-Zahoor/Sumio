@@ -1,10 +1,10 @@
 import {
-    getExpenseFinancialSummary,
     getExpenseRemainingAmount,
     getPartitionUnassignedFunds,
     getTotalRemainingPartitionFunds
 } from "./finance.js";
 import { readTransactionTimestamp } from "./analytics.js";
+import { getExpenseAllocationDisplay } from "./expense-detail.js";
 import {
     formatOverviewAmount,
     formatPartitionUtilization,
@@ -46,7 +46,6 @@ const analyticsPage = document.getElementById("analytics");
 const views = { "#overview": overviewPage, "#history": historyPage, "#analytics": analyticsPage };
 const currentView = () => Object.values(views).find(view => !view.hidden) ?? overviewPage;
 const viewNav = document.querySelector(".view-nav");
-const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const enteredAmountInput = document.getElementById("entered-amount");
 const partitionContainer = document.getElementsByClassName("partition-container")[0]; // this is the wrapper that holds partition cards
 const addPartitionBtn = document.getElementById("add-partition-btn");
@@ -64,8 +63,9 @@ const partitionInputAmount = document.getElementById("partition-input-amount");
 
 // Expense details modal (existing)
 const expenseDetails_Model = document.getElementById("modal-content-pad");
-const allocatedProgressRing = document.getElementById("progress-ring-allocated");
-const remainingProgressionRing = document.getElementById("progress-ring-remaining");
+const expenseDetailScroller = document.getElementById("details-box");
+let collapsedCategories = new WeakSet();
+const categoryRecords = new WeakMap();
 
 const enterSubDetailName = document.getElementById('enter-sub-detail-name-btn')
 const cancelSubDetailName = document.getElementById('cancel-sub-detail-name-btn')
@@ -831,36 +831,16 @@ watchInlineEdits(expenseTitle, "#modal-expense-name", async () => {
 });
 
 let expenseReturnFocus;
-let expenseClosing = false;
 
 const openExpense = (expenseName, partitionIndex, expenseIndex, { focusEntry, returnFocus } = {}) => {
-    console.log(`Card clicked: ${expenseName} in partition ${partitionIndex} expenseIndex ${expenseIndex}`);
-    const { allocatedAmount, remainingAmount } = getExpenseFinancialSummary(partitions[partitionIndex].expenses[expenseIndex]);
-
-    //In case of allocated ring, there should be no change (both value should be same)
-    allocatedProgressRing.setAttribute('data-spent', `${allocatedAmount}`)
-    allocatedProgressRing.setAttribute('data-total', `${allocatedAmount}`)
-
-    //In case of remaining ring, only data-spent should be changed
-    remainingProgressionRing.setAttribute('data-total', `${allocatedAmount}`)
-    remainingProgressionRing.setAttribute('data-spent', `${remainingAmount}`)
-
-    if (!expenseDetails_Model) return;
     expenseDetails_Model.classList.remove("hide");
     dashboardScroll.stop();
-    expenseTitle.innerText = `${expenseName}`;
-
-    expenseDetails_Model.style.transition = "transform 0.2s ease";
-    expenseDetails_Model.style.transform = "translate(350%, -50%)";
-    expenseDetails_Model.offsetHeight;
-    expenseDetails_Model.style.transform = "translate(50%, -50%)";
-
-
+    expenseTitle.textContent = expenseName;
     activePartitionIndex = partitionIndex;
     activeExpenseIndex = expenseIndex;
-    renderAllExpenseDetails()
-
-    loadProgressionBars()
+    collapsedCategories = new WeakSet();
+    renderAllExpenseDetails();
+    expenseDetailScroller.scrollTop = 0;
 
     expenseReturnFocus = returnFocus;
     history.pushState({ modal: true }, "");
@@ -895,8 +875,6 @@ const updateExpenseTitle = () => changeFinancialRecords(async commit => {
 });
 
 function closeExpense() {
-    if (expenseClosing) return;
-    expenseClosing = true;
     // Browser Back closes the expense route, including any unfinished
     // dialog opened from that expense. Use the existing cancellation paths.
     const expenseDialogs = document.querySelectorAll(
@@ -905,25 +883,22 @@ function closeExpense() {
     for (const dialog of expenseDialogs) {
         if (!dialog.classList.contains("hide")) dialog.querySelector(dialog.dataset.dismiss)?.click();
     }
-    expenseDetails_Model.style.transition = "transform 0.2s ease";
-    expenseDetails_Model.style.transform = "translate(350%, -50%)";
-    setTimeout(() => {
-        expenseDetails_Model.classList.add("hide");
-        expenseClosing = false;
-        dashboardScroll.start();
-        renderAllPartitions();
-        showCurrentView();
-        queueMicrotask(() => {
-            if (expenseReturnFocus && !historyPage.hidden) {
-                expenseReturnFocus();
-            } else if (!overviewPage.hidden) {
-                partitionContainer.querySelector(
-                    `[data-partition-index="${activePartitionIndex}"] [data-expense-index="${activeExpenseIndex}"] .expense-details`
-                )?.focus({ preventScroll: true });
-            }
-            expenseReturnFocus = undefined;
-        });
-    }, reducedMotion.matches ? 0 : 220);
+    expenseDetails_Model.classList.add("hide");
+    activeSubDetailIndex = null;
+    activeSubDetailElement = null;
+    dashboardScroll.start();
+    renderAllPartitions();
+    showCurrentView();
+    queueMicrotask(() => {
+        if (expenseReturnFocus && !historyPage.hidden) {
+            expenseReturnFocus();
+        } else if (!overviewPage.hidden) {
+            partitionContainer.querySelector(
+                `[data-partition-index="${activePartitionIndex}"] [data-expense-index="${activeExpenseIndex}"] .expense-details`
+            )?.focus({ preventScroll: true });
+        }
+        expenseReturnFocus = undefined;
+    });
 }
 
 const historyView = createHistoryView(historyPage, {
@@ -1070,102 +1045,57 @@ if (closeModalBtn) {
     closeModalBtn.addEventListener("click", () => history.back());
 }
 
-// Expense Datails Model 
-// circular progress bar 
-const loadProgressionBars = () => {
-    document.querySelectorAll(".progress-ring").forEach((ring, index) => {
-        const circle = ring.querySelector(".progress-ring__circle");
-        const text = ring.parentElement.querySelector(".progress-text");
+function renderExpenseAllocation() {
+    const expense = partitions[activePartitionIndex].expenses[activeExpenseIndex];
+    const { allocated, remaining, utilized, remainingPercent } = getExpenseAllocationDisplay(expense);
+    document.getElementById("expense-allocated").textContent = formatOverviewAmount(allocated);
+    document.getElementById("expense-remaining").textContent = formatOverviewAmount(remaining);
+    document.getElementById("expense-utilized").textContent = formatOverviewAmount(utilized);
+    document.getElementById("expense-allocation-progress").hidden = remainingPercent === null;
+    if (remainingPercent === null) return;
 
-        // Set consistent rotation immediately
-        circle.style.transform = "rotate(-90deg)";
-        circle.style.transformOrigin = "35px 35px";
-
-        const spent = Number(ring.dataset.spent);
-        const total = Number(ring.dataset.total);
-        const progress = total > 0 ? Math.min(spent / total, 1) : 0;
-
-        const radius = 30;
-        const circumference = 2 * Math.PI * radius;
-
-        // Setup
-        circle.style.strokeDasharray = `${circumference}`;
-        const offset = circumference * (1 - progress);
-        if (reducedMotion.matches) {
-            circle.style.strokeDashoffset = offset;
-            text.textContent = "₹" + Math.floor(spent).toLocaleString("en-IN");
-            return;
-        }
-        circle.style.strokeDashoffset = circumference;
-        text.textContent = "0";
-
-        // Force layout calculation
-        void circle.offsetWidth;
-
-        // Start animation
-        circle.style.strokeDashoffset = offset;
-
-        // Animate counter
-        let start = null;
-        const duration = 500;
-
-        function animateCounter(timestamp) {
-            if (!start) start = timestamp;
-            const progress = Math.min((timestamp - start) / duration, 1);
-
-            // Ease out cubic
-            const easeProgress = 1 - Math.pow(1 - progress, 3);
-            //  Decrease from total → spent
-            const current = Math.floor(
-                total - easeProgress * (total - spent)
-            );
-
-            text.textContent = "₹" + current.toLocaleString('en-IN');
-
-            if (progress < 1) {
-                requestAnimationFrame(animateCounter);
-            } else {
-                text.textContent = "₹" + spent.toLocaleString('en-IN');
-            }
-        }
-
-        requestAnimationFrame(animateCounter);
-    });
+    const progress = document.getElementById("expense-remaining-progress");
+    progress.value = remainingPercent;
+    const percent = remainingPercent > 0 && remainingPercent < 0.1 ? "<0.1"
+        : remainingPercent > 99.9 && remainingPercent < 100 ? ">99.9"
+        : remainingPercent.toLocaleString("en-IN", { maximumFractionDigits: 1 });
+    const label = `${percent}% remaining`;
+    progress.setAttribute("aria-valuetext", label);
+    document.getElementById("expense-remaining-percent").textContent = label;
 }
 
 //globals
 let activeSubDetailIndex = null;
 let activeSubDetailElement = null;
 
-// Show spend modal (evenmt delegation)
-document.querySelector(".detail").addEventListener("click", (e) => {
-    const subDetailEl = e.target.closest(".sub-details");
-    if (!subDetailEl) return;
+document.querySelector(".detail").addEventListener("click", event => {
+    const card = event.target.closest(".sub-details");
+    if (!card) return;
 
-    const subIndex = Number(subDetailEl.dataset.subIndex);
+    const subIndex = Number(card.dataset.subIndex);
+    const category = partitions[activePartitionIndex]?.expenses[activeExpenseIndex]?.expenseDetails[subIndex];
+    if (!category || categoryRecords.get(card) !== category) return;
 
-    if (e.target.classList.contains("spend-btn")) {
-        console.log("Spend clicked on subDetail:", subIndex);
-        activeSubDetailIndex = subIndex;
-        activeSubDetailElement = subDetailEl;
-        document.querySelector(".spend-modal").classList.remove("hide");
-
+    if (event.target.closest(".sub-detail-toggle")) {
+        if (collapsedCategories.has(category)) collapsedCategories.delete(category);
+        else collapsedCategories.add(category);
+        syncCategoryDisclosure(card, category);
     }
 
-    if (e.target.classList.contains("credit-btn")) {
-        console.log("Credit clicked on subDetail:", subIndex);
+    const action = event.target.closest(".spend-btn, .credit-btn");
+    if (action) {
         activeSubDetailIndex = subIndex;
-        activeSubDetailElement = subDetailEl;
-        document.querySelector(".credit-modal").classList.remove("hide");
+        activeSubDetailElement = card;
+        document.querySelector(action.matches(".spend-btn") ? ".spend-modal" : ".credit-modal").classList.remove("hide");
     }
 });
 
-const deleteSVG = `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" fill="currentColor"><g id="SVGRepo_bgCarrier" stroke-width="0"></g><g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round"></g><g id="SVGRepo_iconCarrier"><path d="M667.8 362.1H304V830c0 28.2 23 51 51.3 51h312.4c28.4 0 51.4-22.8 51.4-51V362.2h-51.3z" fill="none"></path><path d="M750.3 295.2c0-8.9-7.6-16.1-17-16.1H289.9c-9.4 0-17 7.2-17 16.1v50.9c0 8.9 7.6 16.1 17 16.1h443.4c9.4 0 17-7.2 17-16.1v-50.9z" fill="none"></path><path d="M733.3 258.3H626.6V196c0-11.5-9.3-20.8-20.8-20.8H419.1c-11.5 0-20.8 9.3-20.8 20.8v62.3H289.9c-20.8 0-37.7 16.5-37.7 36.8V346c0 18.1 13.5 33.1 31.1 36.2V830c0 39.6 32.3 71.8 72.1 71.8h312.4c39.8 0 72.1-32.2 72.1-71.8V382.2c17.7-3.1 31.1-18.1 31.1-36.2v-50.9c0.1-20.2-16.9-36.8-37.7-36.8z m-293.5-41.5h145.3v41.5H439.8v-41.5z m-146.2 83.1H729.5v41.5H293.6v-41.5z m404.8 530.2c0 16.7-13.7 30.3-30.6 30.3H355.4c-16.9 0-30.6-13.6-30.6-30.3V382.9h373.6v447.2z" fill="currentColor"></path><path d="M511.6 798.9c11.5 0 20.8-9.3 20.8-20.8V466.8c0-11.5-9.3-20.8-20.8-20.8s-20.8 9.3-20.8 20.8v311.4c0 11.4 9.3 20.7 20.8 20.7zM407.8 798.9c11.5 0 20.8-9.3 20.8-20.8V466.8c0-11.5-9.3-20.8-20.8-20.8s-20.8 9.3-20.8 20.8v311.4c0.1 11.4 9.4 20.7 20.8 20.7zM615.4 799.6c11.5 0 20.8-9.3 20.8-20.8V467.4c0-11.5-9.3-20.8-20.8-20.8s-20.8 9.3-20.8 20.8v311.4c0 11.5 9.3 20.8 20.8 20.8z" fill="currentColor"></path></g></svg>`
+const deleteSVG = '<svg aria-hidden="true" class="cross" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg>';
+const disclosureSVG = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
 
-
-function renderSpendTimestamp(createdAt) {
+function renderExpenseTimestamp(createdAt) {
     const { timestamp } = readTransactionTimestamp(createdAt);
-    if (timestamp === null) return "";
+    if (timestamp === null) return '<span class="spend-timestamp">Undated</span>';
     const date = new Date(timestamp);
 
     const day = date.toLocaleDateString("en-GB", {
@@ -1178,19 +1108,20 @@ function renderSpendTimestamp(createdAt) {
     return `<time class="spend-timestamp" datetime="${date.toISOString()}">${day} · ${time}</time>`;
 }
 
-function renderSpendEntry(listContainer, entry, index) {
+function renderExpenseEntry(listContainer, entry, index) {
+    const credit = Boolean(entry.iscreditAmount);
+    const editable = !credit && Boolean(canWriteFinancialRecords());
     listContainer.insertAdjacentHTML("beforeend", `
-        <div class="individual-detail" data-spent-index="${index}" tabindex="0">
-            <div class="spend-detail-span-box">
-                <span class="spend-detail-span">- ₹</span><span class="spend-detail-span amount-span" contenteditable="${Boolean(canWriteFinancialRecords())}">${entry.amount.toLocaleString('en-IN')}</span>
-                <span class="spend-detail-span remark-parentheses-open">(</span>
-                <span class="spend-detail-span remark-span" contenteditable="${Boolean(canWriteFinancialRecords())}"> ${escapeHTML(entry.remark)}</span>
-                <span class="spend-detail-span remark-parentheses-close">)</span>
-                ${renderSpendTimestamp(entry.createdAt)}
+        <div class="expense-entry ${credit ? "individual-credit-detail" : "individual-detail"}" data-spent-index="${index}" tabindex="-1">
+            <div class="expense-entry-description">
+                <span ${credit ? "" : `class="remark-span" contenteditable="${editable}" aria-label="Spend remark"`}>${escapeHTML(entry.remark)}</span>
+                ${renderExpenseTimestamp(entry.createdAt)}
             </div>
-            <button type="button" class="clear-detail-btn" aria-label="Delete spend">${deleteSVG}</button>
-        </div>
-        <div class="line"></div>`);
+            <div class="expense-entry-amount">
+                <span>${credit ? "+" : "−"}₹</span><span ${credit ? "" : `class="amount-span" contenteditable="${editable}" aria-label="Spend amount"`}>${escapeHTML(entry.amount.toLocaleString("en-IN"))}</span>
+            </div>
+            <button type="button" class="${credit ? "clear-credit-detail-btn" : "clear-detail-btn"}" aria-label="Delete ${credit ? "credit" : "spend"}">${deleteSVG}</button>
+        </div>`);
 }
 
 const addExpenseEntry = () => changeFinancialRecords(async commit => {
@@ -1199,12 +1130,12 @@ const addExpenseEntry = () => changeFinancialRecords(async commit => {
         activeExpenseIndex === null ||
         activeSubDetailIndex === null
     ) {
-        showToast("No active sub detail selected", "error");
+        showToast("No active category selected", "error");
         return;
     }
     const spendingAmount = parseFloat(document.getElementById("spending-amount").value);
     const remarks = document.getElementById("remark").value;
-    let remaining = Number(remainingProgressionRing.getAttribute('data-spent'))
+    let remaining = getExpenseRemainingAmount(partitions[activePartitionIndex]?.expenses[activeExpenseIndex])
     const listContainer = activeSubDetailElement.querySelector(".sub-detail-list")
 
     if (!isNaN(spendingAmount) && spendingAmount > 0 && spendingAmount <= remaining) {
@@ -1236,14 +1167,13 @@ const addExpenseEntry = () => changeFinancialRecords(async commit => {
         //update
         subDetail.subDetailTotal += spendingAmount;
         await commit({ partitions: JSON.stringify(partitions), totalBalance: String(totalBalance) });
-        remainingProgressionRing.setAttribute('data-spent', `${remaining}`);
-        loadProgressionBars();
-        renderSpendEntry(listContainer, entry, subDetail.subDetailList.length - 1);
+        renderExpenseAllocation();
+        renderExpenseEntry(listContainer, entry, subDetail.subDetailList.length - 1);
+        updateCategoryHeading(activeSubDetailElement, subDetail);
         renderAllPartitions();
-        activeSubDetailElement.querySelector('.sub-detail-total').textContent = `Total: ₹${subDetail.subDetailTotal.toLocaleString("en-IN")}`;
 
         //Close modal and Clear input fields
-        document.querySelector(".spend-modal").classList.add("hide");
+        dismissTransactionForm("spend");
         document.getElementById("spending-amount").value = "";
         document.getElementById("remark").value = "";
     } else {
@@ -1269,7 +1199,7 @@ const addCreditAmount = () => changeFinancialRecords(async commit => {
         activeSubDetailIndex === null ||
         !activeSubDetailElement
     ) {
-        showToast("No active sub detail selected", "error");
+        showToast("No active category selected", "error");
         return;
     }
 
@@ -1280,8 +1210,6 @@ const addCreditAmount = () => changeFinancialRecords(async commit => {
         return;
     }
 
-    const previousAllocatedAmount = Number(allocatedProgressRing.getAttribute("data-total"));
-    const previousRemainingAmount = Number(remainingProgressionRing.getAttribute("data-spent"));
     //update in storage data
     const currExpense = partitions[activePartitionIndex].expenses[activeExpenseIndex];
     currExpense.expenseAllocatedAmount += creditedAmount;
@@ -1297,37 +1225,22 @@ const addCreditAmount = () => changeFinancialRecords(async commit => {
         .expenses[activeExpenseIndex]
         .expenseDetails[activeSubDetailIndex];
     const now = new Date();
-    const creditRemark = `Credited on ${now.toDateString()}`;
-    subDetail.subDetailList.push(
-        {
-            amount: creditedAmount,
-            remark: creditRemark,
-            iscreditAmount: true,
-            createdAt: now.toISOString()
-        }
-    )
+    const entry = {
+        amount: creditedAmount,
+        remark: `Credited on ${now.toDateString()}`,
+        iscreditAmount: true,
+        createdAt: now.toISOString()
+    };
+    subDetail.subDetailList.push(entry);
 
     await commit({ partitions: JSON.stringify(partitions), totalBalance: String(totalBalance) });
-    allocatedProgressRing.setAttribute('data-total', `${previousAllocatedAmount + creditedAmount}`)
-    allocatedProgressRing.setAttribute('data-spent', `${previousAllocatedAmount + creditedAmount}`)
-
-    remainingProgressionRing.setAttribute('data-spent', `${previousRemainingAmount + creditedAmount}`)
-    remainingProgressionRing.setAttribute('data-total', `${previousAllocatedAmount + creditedAmount}`)
-
-    listContainer.insertAdjacentHTML(
-        "beforeend", `<div class="individual-credit-detail" data-spent-index = "${(subDetail.subDetailList.length) - 1}">
-                        <span class="credit-detail-span"> ₹${creditedAmount.toLocaleString('en-IN')} <br> ${escapeHTML(creditRemark)}</span>
-                        <button type="button" class="clear-credit-detail-btn" aria-label="Delete credit">
-                            <svg xmlns="http://www.w3.org/2000/svg"  height="20px" viewBox="0 -960 960 960" width="20px" fill="currentColor"><path d="m336-280-56-56 144-144-144-143 56-56 144 144 143-144 56 56-144 143 144 144-56 56-143-144-144 144Z"/></svg>
-                        </button>
-                    </div>`
-    );
-
-    loadProgressionBars()
+    renderExpenseAllocation();
+    renderExpenseEntry(listContainer, entry, subDetail.subDetailList.length - 1);
+    updateCategoryHeading(activeSubDetailElement, subDetail);
     renderAllPartitions();
 
     document.getElementById("crediting-amount").value = "";
-    document.querySelector(".credit-modal").classList.add("hide");
+    dismissTransactionForm("credit");
 });
 
 // delete credited detail amount
@@ -1357,10 +1270,6 @@ document.querySelector(".detail").addEventListener("click", (e) => {
         const deletableAmount = entry.amount;
 
 
-        const previousAllocatedAmount = Number(allocatedProgressRing.getAttribute("data-total"))
-        const previousRemainingAmount = Number(remainingProgressionRing.getAttribute("data-spent"))
-        // Data updates
-
         // Partition
         partitions[activePartitionIndex].allocatedAmount -= deletableAmount;
         partitions[activePartitionIndex].remainingAmount -= deletableAmount;
@@ -1379,16 +1288,8 @@ document.querySelector(".detail").addEventListener("click", (e) => {
 
 
         await commit({ partitions: JSON.stringify(partitions), totalBalance: String(totalBalance) });
-        allocatedProgressRing.setAttribute('data-total', `${previousAllocatedAmount - deletableAmount}`)
-        allocatedProgressRing.setAttribute('data-spent', `${previousAllocatedAmount - deletableAmount}`)
-
-        remainingProgressionRing.setAttribute('data-spent', `${previousRemainingAmount - deletableAmount}`)
-        remainingProgressionRing.setAttribute('data-total', `${previousAllocatedAmount - deletableAmount}`)
-
-
-        loadProgressionBars();
         renderAllPartitions();
-        renderAllExpenseDetails();
+        renderAllExpenseDetails(currSubDetail, currSubListIndex);
     });
 });
 
@@ -1403,25 +1304,28 @@ document.querySelector(".credit-modal-inner").addEventListener("keydown", (e) =>
 })
 
 
-// Cancel spend
-document.getElementById("cancel-spend-btn").addEventListener("click", () => {
-    document.querySelector(".spend-modal").classList.add("hide");
+function dismissTransactionForm(kind) {
+    const opener = activeSubDetailElement?.querySelector(`.${kind}-btn`);
+    document.querySelector(`.${kind}-modal`).classList.add("hide");
+    // The shell removes inert from the expense panel after the dialog closes.
+    queueMicrotask(() => {
+        if (opener?.isConnected && !expenseDetails_Model.classList.contains("hide") &&
+            (document.activeElement === document.body || document.activeElement === closeModalBtn)) {
+            opener.focus({ preventScroll: true });
+        }
+    });
+}
+
+document.getElementById("cancel-spend-btn").addEventListener("click", () => dismissTransactionForm("spend"));
+document.getElementById("cancel-credit-btn").addEventListener("click", () => dismissTransactionForm("credit"));
+
+
+// Add money from partition balance
+document.querySelector(".add-from-partition").addEventListener("click", () => {
+    document.querySelector(".add-from-partition-modal-outer").classList.remove("hide");
+    const unassigned = getPartitionUnassignedFunds(partitions[activePartitionIndex]);
+    document.getElementById("modal-unassigned").textContent = `Unassigned Balance: ₹${unassigned.toLocaleString("en-IN")}`;
 });
-// Cancel credit
-document.getElementById("cancel-credit-btn").addEventListener("click", () => {
-    document.querySelector(".credit-modal").classList.add("hide");
-});
-
-
-// ADD MONEY FROM PARTITION BALANCE 
-document.querySelector(".add-from-partition").addEventListener("click", (e) => {
-    setTimeout(() => {
-        document.querySelector(".add-from-partition-modal-outer").classList.remove("hide");
-        const unassigned = getPartitionUnassignedFunds(partitions[activePartitionIndex]);
-        document.getElementById("modal-unassigned").innerText = `Unassigned Balance: ₹${unassigned.toLocaleString('en-IN')}`;
-    }, 100)
-
-})
 
 document.querySelector(".add-from-partition-modal-outer").addEventListener("click", (e) => {
     if (e.target.classList.contains("cancel-from-section") || e.target.classList.contains("add-from-partition-modal-outer")) {
@@ -1467,16 +1371,8 @@ const addFromPartitionBalance = () => changeFinancialRecords(async commit => {
 
     await commit({ partitions: JSON.stringify(partitions) });
 
-    //update progresion rings
-    allocatedProgressRing.setAttribute('data-total', `${partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseAllocatedAmount}`);
-    allocatedProgressRing.setAttribute('data-spent', `${partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseAllocatedAmount}`);
-
-    remainingProgressionRing.setAttribute('data-total', `${partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseAllocatedAmount}`);
-    remainingProgressionRing.setAttribute('data-spent', `${partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseRemainingAmount}`);
-
-
     renderAllPartitions();
-    loadProgressionBars();
+    renderExpenseAllocation();
     document.getElementById("add-from-section-input").value = "";
 });
 
@@ -1485,14 +1381,10 @@ const addSubDetailModal = document.querySelector(".add-sub-detail-modal")
 const addSubDetailBtn = document.querySelector(".add-sub-detail-btn")
 const detail = document.querySelector(".detail")
 
-if (addSubDetailBtn) {
-    addSubDetailBtn.addEventListener("click", () => {
-        setTimeout(() => {
-            document.getElementById("input-sub-detail-name").value = "";
-            addSubDetailModal.classList.remove("hide")
-        }, 200)
-    })
-}
+addSubDetailBtn.addEventListener("click", () => {
+    document.getElementById("input-sub-detail-name").value = "";
+    addSubDetailModal.classList.remove("hide");
+});
 
 const saveSubDetail = () => changeFinancialRecords(async commit => {
     if (
@@ -1518,15 +1410,10 @@ const saveSubDetail = () => changeFinancialRecords(async commit => {
     const expense =
         partitions[activePartitionIndex].expenses[activeExpenseIndex];
 
-    const subDetailIndex = expense.expenseDetails.length - 1;
-    const detailContainer = document.querySelector(".detail");
-    createSubExpense(subDetailObject, subDetailIndex, detailContainer);
-
-
-    setTimeout(() => {
-        document.getElementById("input-sub-detail-name").value = "";
-        addSubDetailModal.classList.add("hide");
-    }, 100)
+    createSubExpense(subDetailObject, expense.expenseDetails.length - 1, detail);
+    document.querySelector(".expense-category-empty").hidden = true;
+    document.getElementById("input-sub-detail-name").value = "";
+    addSubDetailModal.classList.add("hide");
 });
 
 document.getElementById("input-sub-detail-name").addEventListener("keydown", (e) => {
@@ -1541,54 +1428,44 @@ enterSubDetailName.addEventListener('click', (e) => {
 })
 
 
-const svg = `<svg width="20px" height="20px" class="cross" viewBox="0 -0.5 25 25" fill="none" xmlns="http://www.w3.org/2000/svg"><g id="SVGRepo_bgCarrier" stroke-width="0"></g><g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round"></g><g id="SVGRepo_iconCarrier"> <path d="M6.96967 16.4697C6.67678 16.7626 6.67678 17.2374 6.96967 17.5303C7.26256 17.8232 7.73744 17.8232 8.03033 17.5303L6.96967 16.4697ZM13.0303 12.5303C13.3232 12.2374 13.3232 11.7626 13.0303 11.4697C12.7374 11.1768 12.2626 11.1768 11.9697 11.4697L13.0303 12.5303ZM11.9697 11.4697C11.6768 11.7626 11.6768 12.2374 11.9697 12.5303C12.2626 12.8232 12.7374 12.8232 13.0303 12.5303L11.9697 11.4697ZM18.0303 7.53033C18.3232 7.23744 18.3232 6.76256 18.0303 6.46967C17.7374 6.17678 17.2626 6.17678 16.9697 6.46967L18.0303 7.53033ZM13.0303 11.4697C12.7374 11.1768 12.2626 11.1768 11.9697 11.4697C11.6768 11.7626 11.6768 12.2374 11.9697 12.5303L13.0303 11.4697ZM16.9697 17.5303C17.2626 17.8232 17.7374 17.8232 18.0303 17.5303C18.3232 17.2374 18.3232 16.7626 18.0303 16.4697L16.9697 17.5303ZM11.9697 12.5303C12.2626 12.8232 12.7374 12.8232 13.0303 12.5303C13.3232 12.2374 13.3232 11.7626 13.0303 11.4697L11.9697 12.5303ZM8.03033 6.46967C7.73744 6.17678 7.26256 6.17678 6.96967 6.46967C6.67678 6.76256 6.67678 7.23744 6.96967 7.53033L8.03033 6.46967ZM8.03033 17.5303L13.0303 12.5303L11.9697 11.4697L6.96967 16.4697L8.03033 17.5303ZM13.0303 12.5303L18.0303 7.53033L16.9697 6.46967L11.9697 11.4697L13.0303 12.5303ZM11.9697 12.5303L16.9697 17.5303L18.0303 16.4697L13.0303 11.4697L11.9697 12.5303ZM13.0303 11.4697L8.03033 6.46967L6.96967 7.53033L11.9697 12.5303L13.0303 11.4697Z" class="cross"></path> </g></svg>`
-const createSubExpense = (subDetailObject, subDetailIndex, container) => {
+function syncCategoryDisclosure(card, category) {
+    const expanded = !collapsedCategories.has(category);
+    card.querySelector(".sub-detail-toggle").setAttribute("aria-expanded", String(expanded));
+    card.querySelector(".sub-detail-list").hidden = !expanded;
+}
 
-    const subDetailContent = `
-        <div class="sub-details" data-sub-index="${subDetailIndex}">
+function updateCategoryHeading(card, category) {
+    const count = category.subDetailList.length;
+    card.querySelector(".sub-detail-count").textContent = `${count} ${count === 1 ? "transaction" : "transactions"}`;
+    card.querySelector(".sub-detail-total").textContent = formatOverviewAmount(category.subDetailTotal);
+}
+
+function createSubExpense(category, index, container) {
+    const listId = `expense-category-transactions-${index}`;
+    container.insertAdjacentHTML("beforeend", `
+        <section class="sub-details" data-sub-index="${index}" aria-labelledby="expense-category-title-${index}">
             <div class="sub-detail-name">
-                <h4 contenteditable="${Boolean(canWriteFinancialRecords())}" class="sub-detail-title">${escapeHTML(subDetailObject.subDetailName)}</h4>
-                <button type="button" class="delete-sub-detail-btn" aria-label="Delete sub-detail">${svg}</button>
+                <div>
+                    <h4 id="expense-category-title-${index}" contenteditable="${Boolean(canWriteFinancialRecords())}" class="sub-detail-title">${escapeHTML(category.subDetailName)}</h4>
+                    <strong class="sub-detail-total"></strong>
+                    <span class="sub-detail-count"></span>
+                </div>
+                <button type="button" class="sub-detail-toggle" aria-label="Show or hide category transactions" aria-controls="${listId}">${disclosureSVG}</button>
+                <button type="button" class="delete-sub-detail-btn" aria-label="Delete category">${deleteSVG}</button>
             </div>
-            <div class="sub-detail-list"></div>
-            <h5 class="sub-detail-total">
-                Total: ₹${(subDetailObject.subDetailTotal).toLocaleString('en-IN')}
-            </h5>
             <div class="sub-detail-btns">
-                <button class="spend-btn">Spend</button>
-                <button class="credit-btn">Credit</button>
+                <button type="button" class="spend-btn"><span aria-hidden="true">−</span> Spend</button>
+                <button type="button" class="credit-btn"><span aria-hidden="true">+</span> Credit</button>
             </div>
-        </div>
-    `;
-
-    // console.log(container)
-    container.insertAdjacentHTML("beforeend", subDetailContent);
-
-    const subDetailEl = container.querySelector(`.sub-details[data-sub-index="${subDetailIndex}"]`)
-
-    const listContainer = subDetailEl.querySelector(".sub-detail-list")
-
-    let idx = 0
-
-    subDetailObject.subDetailList.forEach((expenseEntry) => {
-        if (!expenseEntry.iscreditAmount) {
-            renderSpendEntry(listContainer, expenseEntry, idx++);
-        } else {
-            listContainer.insertAdjacentHTML(
-                "beforeend", `<div class="individual-credit-detail" data-spent-index = "${idx++}">
-                        <span class="credit-detail-span"> ₹${(expenseEntry.amount).toLocaleString('en-IN')} <br> ${escapeHTML(expenseEntry.remark)}</span>
-                        <button type="button" class="clear-credit-detail-btn" aria-label="Delete credit">
-                            <svg xmlns="http://www.w3.org/2000/svg"  height="20px" viewBox="0 -960 960 960" width="20px" fill="currentColor"><path d="m336-280-56-56 144-144-144-143 56-56 144 144 143-144 56 56-144 143 144 144-56 56-143-144-144 144Z"/></svg>
-                        </button>
-                    </div> `
-
-            )
-        }
-
-    })
-
-};
-
+            <div id="${listId}" class="sub-detail-list"></div>
+        </section>`);
+    const card = container.lastElementChild;
+    categoryRecords.set(card, category);
+    updateCategoryHeading(card, category);
+    syncCategoryDisclosure(card, category);
+    const list = card.querySelector(".sub-detail-list");
+    category.subDetailList.forEach((entry, entryIndex) => renderExpenseEntry(list, entry, entryIndex));
+}
 
 // for inline name editing
 const updateSubDetailTitle = (e) => changeFinancialRecords(async commit => {
@@ -1634,7 +1511,7 @@ const updateEntryRemark = (e) => changeFinancialRecords(async commit => {
 });
 
 const updateEntryAmount = (e) => changeFinancialRecords(async commit => {
-    let remaining = Number(remainingProgressionRing.getAttribute('data-spent'));
+    let remaining = getExpenseRemainingAmount(partitions[activePartitionIndex]?.expenses[activeExpenseIndex]);
     const subDetailEl = e.target.closest(".sub-details");
     if (!subDetailEl) return;
 
@@ -1678,15 +1555,16 @@ const updateEntryAmount = (e) => changeFinancialRecords(async commit => {
     }
     
     await commit({ partitions: JSON.stringify(partitions), totalBalance: String(totalBalance) });
-    remainingProgressionRing.setAttribute('data-spent', `${remaining}`);
+    e.target.textContent = newAmount.toLocaleString("en-IN");
+    updateCategoryHeading(subDetailEl, partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseDetails[subIndex]);
     renderAllPartitions();
-    renderAllExpenseDetails();
+    renderExpenseAllocation();
     return true;
 });
 
 watchInlineEdits(detail, ".sub-detail-title, .remark-span, .amount-span", async event => {
     if (event.target.matches(".sub-detail-title") && await updateSubDetailTitle(event)) {
-        showToast("Edited sub-detail name", "info");
+        showToast("Edited category name", "info");
     } else if (event.target.matches(".remark-span") && await updateEntryRemark(event)) {
         showToast("Edited remark", "info");
     } else if (event.target.matches(".amount-span") && await updateEntryAmount(event)) {
@@ -1694,32 +1572,35 @@ watchInlineEdits(detail, ".sub-detail-title, .remark-span, .amount-span", async 
     }
 });
 
-const renderAllExpenseDetails = () => {
-    const detailContainer = document.querySelector(".detail");
-    detailContainer.innerHTML = ""; // clear old
+const renderAllExpenseDetails = (focusCategory, entryIndex) => {
+    const scrollTop = expenseDetailScroller.scrollTop;
+    const categories = partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseDetails;
+    detail.replaceChildren();
+    categories.forEach((category, index) => createSubExpense(category, index, detail));
+    document.querySelector(".expense-category-empty").hidden = categories.length > 0;
+    renderExpenseAllocation();
+    syncFinancialActions(expenseDetails_Model);
+    expenseDetailScroller.scrollTop = scrollTop;
 
-    const expenseDetails = partitions[activePartitionIndex]
-        .expenses[activeExpenseIndex]
-        .expenseDetails
-
-    if (expenseDetails) {
-        expenseDetails.forEach((subDetailObject, i) => {
-            createSubExpense(subDetailObject, i, detailContainer);
+    if (focusCategory) {
+        const card = detail.children[categories.indexOf(focusCategory)];
+        const rows = card?.querySelector(".sub-detail-list:not([hidden])")?.children;
+        const nearbyRow = rows?.[Math.min(entryIndex, rows.length - 1)];
+        const target = nearbyRow?.querySelector("button") ?? card?.querySelector(".sub-detail-toggle") ?? addSubDetailBtn;
+        requestAnimationFrame(() => {
+            if (expenseDetails_Model.classList.contains("hide") || !target.isConnected) return;
+            if (document.activeElement !== document.body && document.activeElement !== closeModalBtn &&
+                document.activeElement !== addSubDetailBtn) return;
+            target.focus({ preventScroll: true });
+            target.scrollIntoView({ block: "nearest" });
         });
     }
-
-
-
-    loadProgressionBars()
-    syncFinancialActions(expenseDetails_Model);
 };
 
 
 cancelSubDetailName.addEventListener("click", () => {
-    setTimeout(() => {
-        addSubDetailModal.classList.add("hide");
-    }, 200);
-})
+    addSubDetailModal.classList.add("hide");
+});
 
 document.querySelector(".btn-delete-delete-entry")?.addEventListener("click", () => {
     if (!pendingDelete) return;
@@ -1745,15 +1626,13 @@ document.querySelector(".btn-delete-delete-entry")?.addEventListener("click", ()
 
         await commit({ partitions: JSON.stringify(partitions), totalBalance: String(totalBalance) });
         pendingDelete = null;
-        remainingProgressionRing.setAttribute('data-spent', `${partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseRemainingAmount}`);
 
         document.querySelector(".delete-overlay").classList.add("hide");
 
         showToast("Entry deleted 🗑️", "info");
 
-        loadProgressionBars();
         renderAllPartitions();
-        renderAllExpenseDetails();
+        renderAllExpenseDetails(currSubDetail, currSubListIndex);
     }, expected);
 });
 
@@ -1800,19 +1679,23 @@ document.querySelector(".detail").addEventListener("click", async (e) => {
             ?.expenses[activeExpenseIndex]
             ?.expenseDetails[subIndex];
 
+        if (!storedSubDetail || categoryRecords.get(subDetail) !== storedSubDetail) return;
+
         // A sub-detail with entries represents recorded financial history.
         // Do not delete that history without reversing its balance effects.
         if (storedSubDetail?.subDetailList?.length) {
-            showToast("Delete the entries before deleting this sub-detail.", "error");
+            showToast("Delete the transactions before deleting this category.", "error");
             return;
         }
 
         const expected = loadedFinancialSnapshot;
         if (!await confirmDelete()) return;
         changeFinancialRecords(async commit => {
-            partitions[activePartitionIndex].expenses[activeExpenseIndex].expenseDetails.splice(subIndex, 1);
+            const categories = partitions[activePartitionIndex]?.expenses[activeExpenseIndex]?.expenseDetails;
+            if (categories?.[subIndex] !== storedSubDetail) return;
+            categories.splice(subIndex, 1);
             await commit({ partitions: JSON.stringify(partitions) });
-            renderAllExpenseDetails();
+            renderAllExpenseDetails(categories[subIndex] ?? categories.at(-1) ?? storedSubDetail);
         }, expected);
     }
 });

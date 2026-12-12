@@ -148,60 +148,6 @@ body:not([data-financial-state="ready"]) button[aria-disabled="true"] {
 }
 .update-note p { margin-top: 3px; }
 
-#modal-content-pad {
-    width: min(100%, 820px);
-    height: var(--app-height, 100dvh);
-    top: calc(var(--app-height, 100dvh) / 2);
-    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
-        max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
-    gap: 8px;
-}
-#modal-content-pad > :is(.allocations, #close-modal-btn) { flex: none; }
-#modal-expense-name, .sub-detail-title, .individual-detail, .individual-credit-detail { overflow-wrap: anywhere; }
-#details-box {
-    position: static;
-    flex: 1;
-    min-height: 0;
-    width: 100%;
-    margin: 0;
-    padding: 8px;
-    scroll-padding-block: 62px 12px;
-    overscroll-behavior: contain;
-}
-.allocations { width: 100%; margin: 0; background: var(--bg-card); }
-#modal-expense-name { font-size: clamp(1.05rem, 4vw, 1.4rem); max-width: 100%; }
-#modal-content-pad .add-sub-detail-btn {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    margin: 0 0 8px auto;
-    min-width: 44px;
-    min-height: 44px;
-    border-radius: 12px;
-}
-#close-modal-btn, .sub-detail-btns button { min-block-size: 44px; }
-.sub-details { padding: 10px; margin-bottom: 8px; border-radius: 12px; }
-.sub-detail-name { align-items: center; gap: 8px; text-align: start; }
-.sub-detail-title, .credit-detail-span { min-width: 0; }
-.sub-detail-list .individual-credit-detail { gap: 8px; align-items: center; padding: 4px 8px; border-radius: 10px; }
-.individual-detail { gap: 6px; padding-block: 2px; }
-.spend-detail-span-box { min-width: 0; max-width: none; }
-:is(.clear-detail-btn, .clear-credit-detail-btn, .delete-sub-detail-btn) {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    margin: 0;
-    padding: 0;
-    border-radius: 10px;
-    color: var(--danger-ink);
-    background: transparent;
-}
-:is(.clear-detail-btn, .clear-credit-detail-btn, .delete-sub-detail-btn):hover { background: var(--danger-surface); }
-.delete-sub-detail-btn .cross { margin: 0; }
-.amount-span:focus, .remark-span:focus { transform: none; margin: 0; }
-
 [data-overlay]:not(.drawer, #modal-content-pad, .hide) {
     position: fixed;
     inset: 0 0 auto;
