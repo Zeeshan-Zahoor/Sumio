@@ -19,7 +19,6 @@ body > header {
 
 .overview-page.container.scroll-paused { overflow: hidden; }
 body > .edit-amount-modal { z-index: 999; }
-body > footer { background: var(--bg-main); }
 
 .overview-page h1 {
     margin-bottom: 16px;
@@ -223,6 +222,7 @@ header .hamburger:focus-visible {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     padding: 0;
 }
+.overview-page .partition-title { min-width: 0; overflow-wrap: anywhere; }
 .overview-page .partition-details-inner dd { font-size: .89rem; }
 .partition-utilization {
     display: grid;

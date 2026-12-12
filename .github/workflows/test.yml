@@ -26,6 +26,8 @@ jobs:
       - name: Check JavaScript syntax
         run: |
           node --check script.js
+          node --check app-shell.js
+          node --check pwa-setup.js
           node --check finance.js
           node --check analytics.js
           node --check overview.js

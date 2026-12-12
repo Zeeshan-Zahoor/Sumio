@@ -1,29 +1,6 @@
 #overview[hidden],
 .history-page [hidden] { display: none; }
 
-body > header > :is(.logo-name, .navbar) { width: auto; }
-header #install-btn { white-space: nowrap; }
-.view-nav {
-    display: flex;
-    gap: 3px;
-    align-items: center;
-}
-.view-nav a {
-    display: grid;
-    min-height: 44px;
-    align-items: center;
-    padding-inline: clamp(6px, 1.5vw, 13px);
-    border-radius: 8px;
-    color: var(--text-secondary);
-    font-size: .82rem;
-    font-weight: 600;
-    text-decoration: none;
-}
-.view-nav a[aria-current="page"] {
-    color: var(--accent-ink);
-    background: var(--accent-muted);
-}
-.view-nav a:focus-visible,
 .history-page :focus-visible {
     outline: 2px solid var(--accent-primary);
     outline-offset: 2px;
@@ -257,13 +234,4 @@ header #install-btn { white-space: nowrap; }
     .history-layout { grid-template-columns: minmax(300px, .42fr) minmax(0, 1fr); gap: 23px; }
     .history-filters { padding: 15px; }
     .history-rows .history-row { padding-inline: 15px; }
-}
-@media (max-width: 390px) {
-    header:has(#install-btn:not(.hide)) :is(#theme-icon, .verticle-line) { display: none; }
-}
-@media (max-width: 365px) {
-    header:has(#install-btn:not(.hide)) #hero {
-        position: absolute;
-        clip-path: inset(50%);
-    }
 }
